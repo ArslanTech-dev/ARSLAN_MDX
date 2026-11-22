@@ -39,49 +39,7 @@ function generateCaption(platform, title, author, duration) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
-// 1. TIKTOK (.tt)
-// ═══════════════════════════════════════════════════════════════════
-export const tt = {
-  name: 'tt',
-  aliases: ['tiktok'],
-  async run(ctx) {
-    const url = ctx.args[0];
-    if (!url || !url.includes('tiktok.com')) {
-      return ctx.reply(`> ❌ *Please provide a valid TikTok link.*\n> Example: ${ctx.prefix}tt https://vt.tiktok.com/...`);
-    }
 
-    await ctx.react('⏳');
-    try {
-      const data = await tiktok(url);
-      
-      // Handle various possible response structures
-      let videoUrl = data.video?.url || data.videoUrl || data.video || data.videoHd || data.videoSd;
-      if (Array.isArray(videoUrl)) videoUrl = videoUrl[0];
-      if (data.video && typeof data.video === 'object') {
-          videoUrl = data.video.noWatermark || data.video.watermark || data.video.url;
-      }
-      
-      if (!videoUrl) throw new Error('Could not extract video URL.');
-
-      const caption = generateCaption('TikTok', data.title || data.desc, data.author || data.authorName, 'N/A');
-
-      await ctx.send({
-        video: { url: videoUrl },
-        mimetype: 'video/mp4',
-        caption: caption,
-        contextInfo: getContextInfo()
-      });
-
-      await ctx.react('✅');
-    } catch (err) {
-      logger.error(`[TikTok] ${err.message}`);
-      await ctx.react('❌');
-      await ctx.reply(`> ❌ *TikTok Error:* ${err.message}`);
-    }
-  }
-};
-
-// ═══════════════════════════════════════════════════════════════════
 // 2. INSTAGRAM (.insta)
 // ═══════════════════════════════════════════════════════════════════
 export const insta = {
