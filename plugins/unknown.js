@@ -45,13 +45,13 @@ async function fetchImage(type) {
     const apis = [
         // API 1: Waifu.pics (SFW Endpoint)
         async () => {
-            const res = await axios.get(`https://api.waifu.pics/nsfw/${type}`, { timeout: 10000 });
+            const res = await axios.get(`https://api.waifu.pics/sfw/${type}`, { timeout: 10000 });
             if (res.data?.url) return res.data.url;
             throw new Error('Waifu.pics failed');
         },
         // API 2: Nekos.best (SFW Endpoint)
         async () => {
-            const res = await axios.get(`https://nekos.best/api/v2/nsfw${type}`, { timeout: 10000 });
+            const res = await axios.get(`https://nekos.best/api/v2/sfw${type}`, { timeout: 10000 });
             if (res.data?.results?.[0]?.url) return res.data.results[0].url;
             throw new Error('Nekos.best failed');
         }
