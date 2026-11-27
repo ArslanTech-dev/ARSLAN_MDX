@@ -3,7 +3,7 @@
  * ║  🎵 DOWNLOADER.JS — ARSLAN MDX · XCASPER YouTube API (Free)      ║
  * ╠══════════════════════════════════════════════════════════════════╣
  * ║  Commands: play (song), video (ytmp4)                            ║
- * ║  API: ytv.xcasper.space (No Key, No Login)                      ║
+ * ║  Updated: Premium Box Design for Thumbnail + Simple Audio Cap    ║
  * ╚══════════════════════════════════════════════════════════════════╝
  */
 
@@ -24,6 +24,12 @@ const BOLD = {
 };
 const bold = (s) => String(s).replace(/[0-9A-Za-z]/g, (c) => BOLD[c] || c);
 
+// Number formatting (e.g., 191017451 -> 191,017,451)
+const formatNumber = (num) => {
+    if (!num) return 'N/A';
+    return num.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+};
+
 // ═══════════════════════════════════════════════════════════════════
 // 🌐 XCASPER API ENDPOINTS
 // ═══════════════════════════════════════════════════════════════════
@@ -35,59 +41,29 @@ async function searchYouTube(query) {
         timeout: 15000
     });
     if (res.data?.success && res.data?.results?.length > 0) {
-        return res.data.results[0]; // Pehla result
+        return res.data.results[0];
     }
     throw new Error('No results found on YouTube.');
 }
 
 async function downloadMP3(videoId, bitrate = 320) {
-    // Pehle try karo ke direct binary mile
     try {
         const res = await axios.get(`${XCASPER_BASE}/download/${videoId}`, {
             params: { format: 'mp3', bitrate: bitrate },
             responseType: 'arraybuffer',
             timeout: 60000,
-            maxContentLength: 50 * 1024 * 1024 // 50MB
+            maxContentLength: 50 * 1024 * 1024
         });
         const buffer = Buffer.from(res.data);
-        if (buffer.length > 1000) {
-            return { buffer, mimetype: 'audio/mpeg' };
-        }
+        if (buffer.length > 1000) return { buffer, mimetype: 'audio/mpeg' };
     } catch (e) {
-        // Agar direct binary fail ho, toh JSON try karo
         const res = await axios.get(`${XCASPER_BASE}/download/${videoId}`, {
             params: { format: 'mp3', bitrate: bitrate },
             timeout: 60000
         });
-        if (res.data?.url) {
-            return { url: res.data.url, mimetype: 'audio/mpeg' };
-        }
+        if (res.data?.url) return { url: res.data.url, mimetype: 'audio/mpeg' };
     }
     throw new Error('MP3 download failed.');
-}
-
-async function downloadMP4(videoId, quality = 720) {
-    try {
-        const res = await axios.get(`${XCASPER_BASE}/download/${videoId}`, {
-            params: { format: 'mp4', quality: quality },
-            responseType: 'arraybuffer',
-            timeout: 60000,
-            maxContentLength: 100 * 1024 * 1024 // 100MB
-        });
-        const buffer = Buffer.from(res.data);
-        if (buffer.length > 1000) {
-            return { buffer, mimetype: 'video/mp4' };
-        }
-    } catch (e) {
-        const res = await axios.get(`${XCASPER_BASE}/download/${videoId}`, {
-            params: { format: 'mp4', quality: quality },
-            timeout: 60000
-        });
-        if (res.data?.url) {
-            return { url: res.data.url, mimetype: 'video/mp4' };
-        }
-    }
-    throw new Error('MP4 download failed.');
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -112,36 +88,50 @@ export const play = {
             const title = video.title || query;
             const author = video.channel || 'YouTube';
             const thumbnail = video.thumbnail;
+            
+            // API se duration aur views nikaalo (agar available hain)
+            const duration = video.duration || video.timestamp || 'Unknown';
+            const views = video.views ? formatNumber(video.views) : 'N/A';
 
-            // Update wait message
-            await ctx.sock.sendMessage(ctx.from, {
-                text: `> ⬇️ *${bold('DOWNLOADING MP3...')}*\n> ╰─➤ \`${title}\``,
-                edit: waitMsg.key
-            }).catch(() => {});
-
-            const audio = await downloadMP3(videoId, 320);
-
+            // Wait message delete karo
             if (waitMsg) await ctx.sock.sendMessage(ctx.from, { delete: waitMsg.key }).catch(() => {});
 
-            // Thumbnail bhejo
+            // 🎨 PREMIUM BOX DESIGN (Thumbnail ke sath)
+            const downloadCaption = 
+`*╭─❍══ ⃟ ⃟ ⃟   𝙰𝚁𝚂𝙻𝙰𝙽 𝙼𝙳𝚇   ⃟ ⃟ ⃟══⊷❍*
+┇◆╭┉┉┉┉┉┉┉┉┉┉━┈⊷
+┇◆┋🎧 *${bold('AUDIO DOWNLOADER')}*
+┇◆┋
+┇◆┋🎵 *Title:* ${title}
+┇◆┋⏱️ *Duration:* ${duration}
+┇◆┋👀 *Views:* ${views}
+┇◆┋📺 *Author:* ${author}
+┇◆┋📥 *Status:* Downloading...
+┇◆╰┉┉┉┉┉┉┉┉┉┉┉┉┉━┈⊷
+╰═══════════════════⍟
+
+> © ᴘᴏᴡᴇʀᴇᴅ ʙʏ 𝙰𝚁𝚂𝙻𝙰𝙽 𝙼𝙳𝚇`;
+
+            // Thumbnail bhejo (agar mila ho), warna text bhej do
             if (thumbnail) {
                 await ctx.send({
                     image: { url: thumbnail },
-                    caption: `> 🎵 *${bold('AUDIO DOWNLOADED')}*\n> ────────────────\n> 🎤 \`Title  : ${title}\`\n> 👤 \`Artist : ${author}\`\n> ────────────────\n> ⏳ _Sending Audio..._`
+                    caption: downloadCaption
                 });
+            } else {
+                await ctx.reply(downloadCaption);
             }
 
-            // Audio bhejo
-            const audioMsg = await ctx.send({
+            // Audio Download karo
+            const audio = await downloadMP3(videoId, 320);
+
+            // 🎧 Audio bhejo (Simple & Short Caption)
+            await ctx.send({
                 audio: audio.buffer || { url: audio.url },
                 mimetype: 'audio/mpeg',
-                fileName: `${title}.mp3`
+                fileName: `${title}.mp3`,
+                caption: `> 🎵 *${title}*\n> 👤 ${author}\n\n> 💫 _POWERED BY ARSLAN MD_ 💫`
             });
-
-            // Caption reply
-            await ctx.send({
-                text: `> 🎧 *${bold('AUDIO DOWNLOADED')}*\n> ────────────────\n> 🎵 \`Title  : ${title}\`\n> 👤 \`Artist : ${author}\`\n> ────────────────\n> 💫 _POWERED BY ARSLAN MD_ 💫`
-            }, { quoted: audioMsg });
 
             await ctx.react('✅');
         } catch (err) {
@@ -153,7 +143,6 @@ export const play = {
     }
 };
 
-// ═══════════════════════════════════════════════════════════════════
 // 🎬 2. VIDEO (.video / .ytmp4) — MP4 Download
 // ═══════════════════════════════════════════════════════════════════
 export const video = {
