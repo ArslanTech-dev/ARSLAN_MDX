@@ -1,163 +1,89 @@
 /**
  * ╔══════════════════════════════════════════════════════════════════╗
- * ║  🪾 VIEWONCE2.JS — ARSLAN MDX · Stealth ViewOnce Retriever       ║
+ * ║  👁️ VIEWONCE.JS — ARSLAN MDX · View-Once Revealer (v3 Fix)       ║
  * ╠══════════════════════════════════════════════════════════════════╣
- * ║  NO PREFIX — reply with: nice, cute, ?, ❤️, etc.                 ║
- * ║                                                                  ║
- * ║  🚨 STEALTH MODE:                                                ║
- * ║  The media is sent ONLY to the bot's own Self-Chat.              ║
- * ║  No reply, no reaction, no trace left in the chat.               ║
+ * ║  Commands: vv, viewonce, reveal, forward, fw                      ║
  * ╚══════════════════════════════════════════════════════════════════╝
  */
 
-import {
-  downloadContentFromMessage,
-  normalizeMessageContent,
-} from '@whiskeysockets/baileys';
-import { cleanJid } from '../utils/helper.js';
+import { downloadMediaMessage, normalizeMessageContent } from '@whiskeysockets/baileys';
 import logger from '../utils/logger.js';
 
-// ═══════════════════════════════════════════════════════════════════
-// 🎯 TRIGGERS
-// ═══════════════════════════════════════════════════════════════════
-const TRIGGERS = [
-  'beautiful', '*', 'cute', 'oh', '🙂', 'nice', 'ok',
-  '❤️', '😘', '❤', '😍', '🔥', '?', '👀', 'wow', '👍',
-  'beauty', 'okay', 'okk', 'k', 'yes', 'hm', 'hmm',
-];
-
-const MAX_MEDIA_BYTES = 64 * 1024 * 1024; // 64 MB
-
-// ═══════════════════════════════════════════════════════════════════
-// 🛠️ HELPERS
-// ═══════════════════════════════════════════════════════════════════
-const normalize = (s) =>
-  String(s || '').normalize('NFC').replace(/[\uFE0E\uFE0F]/g, '').trim().toLowerCase();
-
-function getContextInfo(msg) {
+function getQuotedMessage(msg) {
   const m = msg?.message || {};
-  return (
+  const info =
     m.extendedTextMessage?.contextInfo ||
     m.imageMessage?.contextInfo ||
     m.videoMessage?.contextInfo ||
     m.audioMessage?.contextInfo ||
     m.documentMessage?.contextInfo ||
-    m.stickerMessage?.contextInfo ||
-    null
-  );
+    m.stickerMessage?.contextInfo;
+  return info?.quotedMessage ? { quoted: info.quotedMessage, info } : null;
 }
 
-function extractViewOnce(quoted) {
-  try {
-    if (!quoted) return null;
-    let content = normalizeMessageContent(quoted) || quoted;
+function createRevealCommand({ name, aliases, emoji, title }) {
+  return {
+    name,
+    aliases,
+    async run(ctx) {
+      try {
+        const data = getQuotedMessage(ctx.msg);
+        if (!data) {
+          return ctx.reply(`> ❌ Reply karo kisi *View-Once* photo/video/voice pe.`);
+        }
 
-    const tryUnwrap = (c) => {
-      if (!c) return c;
-      if (c.viewOnceMessage?.message)             return tryUnwrap(c.viewOnceMessage.message);
-      if (c.viewOnceMessageV2?.message)           return tryUnwrap(c.viewOnceMessageV2.message);
-      if (c.viewOnceMessageV2Extension?.message)  return tryUnwrap(c.viewOnceMessageV2Extension.message);
-      if (c.ephemeralMessage?.message)            return tryUnwrap(c.ephemeralMessage.message);
-      return c;
-    };
+        try { await ctx.react(emoji); } catch {}
 
-    content = tryUnwrap(content);
+        // Media Type check karo
+        const normalized = normalizeMessageContent(data.quoted) || data.quoted;
+        let type = null;
+        if (normalized.imageMessage) type = 'image';
+        else if (normalized.videoMessage) type = 'video';
+        else if (normalized.audioMessage) type = 'audio';
+        else if (normalized.conversation || normalized.extendedTextMessage) type = 'text';
 
-    if (content.imageMessage) return { type: 'image', data: content.imageMessage };
-    if (content.videoMessage) return { type: 'video', data: content.videoMessage };
-    if (content.audioMessage) return { type: 'audio', data: content.audioMessage };
+        if (!type) throw new Error('Ye View-Once media nahi hai.');
 
-    return null;
-  } catch (err) {
-    logger.error(`[VV2] extract error: ${err.message}`);
-    return null;
-  }
-}
+        // Text handle karo
+        if (type === 'text') {
+          const text = normalized.conversation || normalized.extendedTextMessage?.text;
+          await ctx.reply(`> 🔓 *VIEW-ONCE TEXT*\n\n> ${text}`);
+          try { await ctx.react('✅'); } catch {}
+          return;
+        }
 
-async function tryDownload(media, retries = 2) {
-  for (let attempt = 0; attempt <= retries; attempt++) {
-    try {
-      const stream = await downloadContentFromMessage(media.data, media.type);
-      const chunks = [];
-      for await (const chunk of stream) chunks.push(chunk);
-      const buffer = Buffer.concat(chunks);
-      if (buffer.length) return buffer;
-      throw new Error('Empty buffer');
-    } catch (err) {
-      if (attempt === retries) throw err;
-      await new Promise((r) => setTimeout(r, 500));
-    }
-  }
-}
+        // 🚀 MAGIC FIX: downloadMediaMessage use karo
+        const fakeMsg = {
+          key: { remoteJid: ctx.from, id: data.info.stanzaId, fromMe: false, participant: data.info.participant },
+          message: data.quoted
+        };
 
-// ═══════════════════════════════════════════════════════════════════
-// 📦 PLUGIN
-// ═══════════════════════════════════════════════════════════════════
-export const viewonce2 = {
-  name: 'viewonce2',
-  aliases: [],
-  noPrefix: true,
-  requiresReply: true,
-  triggers: TRIGGERS,
+        const buffer = await downloadMediaMessage(
+          fakeMsg,
+          'buffer',
+          {},
+          { logger, reuploadRequest: ctx.sock.updateMediaMessage }
+        );
 
-  async run(ctx) {
-    const { sock, msg, sender } = ctx;
+        const caption = `> ${emoji} *${title}*\n> ────────────────\n> 📁 \`Type : ${type.toUpperCase()}\`\n> ────────────────\n> 💫 _POWERED BY ARSLAN MD_ 💫`;
 
-    // 1. Get quoted message
-    const ctxInfo = getContextInfo(msg);
-    if (!ctxInfo?.quotedMessage) return;
+        if (type === 'image') {
+          await ctx.send({ image: buffer, caption });
+        } else if (type === 'video') {
+          await ctx.send({ video: buffer, caption });
+        } else if (type === 'audio') {
+          await ctx.send({ audio: buffer, mimetype: 'audio/ogg; codecs=opus', ptt: true });
+        }
 
-    // 2. Extract viewOnce
-    const media = extractViewOnce(ctxInfo.quotedMessage);
-    if (!media) return;
-
-    try {
-      // 3. Size check
-      const fileLength = Number(media.data.fileLength || 0);
-      if (fileLength > MAX_MEDIA_BYTES) {
-        throw new Error(`Too large (${Math.round(fileLength / 1024 / 1024)} MB)`);
+        try { await ctx.react('✅'); } catch {}
+      } catch (err) {
+        logger.error(`[VV] Error: ${err.message}`);
+        try { await ctx.react('❌'); } catch {}
+        await ctx.reply(`> ❌ *Error:*\n> ╰─➤ Media expired ya download nahi ho saka.`);
       }
+    },
+  };
+}
 
-      // 4. Download silently
-      const buffer = await tryDownload(media, 2);
-
-      // 5. Caption for Self-Chat
-      const caption =
-        `> 🪾 *VIEW-ONCE RETRIEVED*\n` +
-        `> ────────────────\n` +
-        `> 📥 \`Type : ${media.type.toUpperCase()}\`\n` +
-        `> 👤 \`From : @${cleanJid(sender)}\`\n` +
-        `> 📊 \`Size : ${Math.round(buffer.length / 1024)} KB\`\n` +
-        (media.data.caption ? `> 📝 \`Caption : ${media.data.caption}\`\n` : '') +
-        `> ────────────────\n` +
-        `> 💫 _POWERED BY ARSLAN MD_ 💫`;
-
-      // 6. Payload
-      const payload = { caption, mentions: [sender] };
-      if (media.type === 'image') {
-        payload.image = buffer;
-      } else if (media.type === 'video') {
-        payload.video = buffer;
-      } else if (media.type === 'audio') {
-        payload.audio = buffer;
-        payload.mimetype = media.data.mimetype || 'audio/ogg; codecs=opus';
-        payload.ptt = !!media.data.ptt;
-      }
-
-      // 7. Send to Bot's OWN number (Message Yourself)
-      const botJid = sock.user?.id ? sock.user.id.split(':')[0] + '@s.whatsapp.net' : null;
-      
-      if (!botJid) throw new Error('Bot JID missing');
-      
-      await sock.sendMessage(botJid, payload);
-      logger.info(`[VV2] ✅ Stealth saved to Self-Chat from ${cleanJid(sender)}`);
-
-      // 🚨 NO REPLY, NO REACTION (Completely Silent)
-      // Yahan pehle reply aur react ka code tha, usko hata diya gaya hai.
-
-    } catch (err) {
-      logger.error(`[VV2] ❌ Failed: ${err.message}`);
-      // Fail hone par bhi chat mein kuch nahi bolega, taake pata na chale.
-    }
-  },
-};
+export const vv = createRevealCommand({ name: 'vv', aliases: ['viewonce', 'reveal'], emoji: '🔓', title: 'VIEW-ONCE REVEALED' });
+export const forward = createRevealCommand({ name: 'forward', aliases: ['fw'], emoji: '🔄', title: 'FORWARDED' });
