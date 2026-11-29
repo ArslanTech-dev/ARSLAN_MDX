@@ -1,89 +1,90 @@
 /**
  * ╔══════════════════════════════════════════════════════════════════╗
- * ║  👁️ VIEWONCE.JS — ARSLAN MDX · View-Once Revealer (v3 Fix)       ║
+ * ║  🐳 VIEWONCE.JS — ARSLAN MDX · View-Once Revealer (v4 Fix)       ║
  * ╠══════════════════════════════════════════════════════════════════╣
- * ║  Commands: vv, viewonce, reveal, forward, fw                      ║
+ * ║  Commands: vv, viewonce, reveal                                  ║
  * ╚══════════════════════════════════════════════════════════════════╝
  */
 
-import { downloadMediaMessage, normalizeMessageContent } from '@whiskeysockets/baileys';
+import { downloadMediaMessage } from '@whiskeysockets/baileys';
 import logger from '../utils/logger.js';
 
-function getQuotedMessage(msg) {
-  const m = msg?.message || {};
-  const info =
-    m.extendedTextMessage?.contextInfo ||
-    m.imageMessage?.contextInfo ||
-    m.videoMessage?.contextInfo ||
-    m.audioMessage?.contextInfo ||
-    m.documentMessage?.contextInfo ||
-    m.stickerMessage?.contextInfo;
-  return info?.quotedMessage ? { quoted: info.quotedMessage, info } : null;
-}
-
-function createRevealCommand({ name, aliases, emoji, title }) {
-  return {
-    name,
-    aliases,
+export const vv = {
+    name: 'vv',
+    aliases: ['viewonce', 'reveal'],
     async run(ctx) {
-      try {
-        const data = getQuotedMessage(ctx.msg);
-        if (!data) {
-          return ctx.reply(`> ❌ Reply karo kisi *View-Once* photo/video/voice pe.`);
+        try {
+            // 1. Context info nikaalo (reply wale message se)
+            const m = ctx.msg?.message || {};
+            const ctxInfo = m.extendedTextMessage?.contextInfo || m.imageMessage?.contextInfo || m.videoMessage?.contextInfo;
+            const quoted = ctxInfo?.quotedMessage;
+
+            if (!quoted) {
+                return ctx.reply(`> ❌ Reply karo kisi *View-Once* photo/video/voice pe.`);
+            }
+
+            try { await ctx.react('🐳'); } catch {}
+
+            // 2. ViewOnce ko unwrap karo
+            let innerMsg = quoted;
+            if (innerMsg.viewOnceMessage) innerMsg = innerMsg.viewOnceMessage.message;
+            if (innerMsg.viewOnceMessageV2) innerMsg = innerMsg.viewOnceMessageV2.message;
+            if (innerMsg.viewOnceMessageV2Extension) innerMsg = innerMsg.viewOnceMessageV2Extension.message;
+
+            // 3. Media type check karo
+            const type = Object.keys(innerMsg)[0]; // imageMessage, videoMessage, audioMessage
+            if (!['imageMessage', 'videoMessage', 'audioMessage'].includes(type)) {
+                return ctx.reply(`> ❌ Ye View-Once media nahi hai.`);
+            }
+
+            const mediaData = innerMsg[type];
+
+            // 4. Download Message Taiyar karo
+            const fakeMsg = {
+                key: {
+                    remoteJid: ctx.from,
+                    id: ctxInfo.stanzaId,
+                    fromMe: false,
+                    participant: ctxInfo.participant || ctx.sender
+                },
+                message: { [type]: mediaData }
+            };
+
+            // 5. Download Media (Ultimate Fix)
+            const buffer = await downloadMediaMessage(
+                fakeMsg,
+                'buffer',
+                {},
+                { 
+                    logger, 
+                    reuploadRequest: ctx.sock.updateMediaMessage // 🔑 Expired media ko wapis fetch karta hai
+                }
+            );
+
+            const caption = 
+                `> 🐳 *VIEW-ONCE REVEALED*\n` +
+                `> ────────────────\n` +
+                `> 📁 \`Type : ${type.replace('Message', '').toUpperCase()}\`\n` +
+                `> ────────────────\n` +
+                `> 💫 _POWERED BY ARSLAN MD_ 💫`;
+
+            // 6. Type ke hisaab se send karo
+            if (type === 'imageMessage') {
+                await ctx.send({ image: buffer, caption });
+            } else if (type === 'videoMessage') {
+                await ctx.send({ video: buffer, caption });
+            } else if (type === 'audioMessage') {
+                await ctx.send({ audio: buffer, mimetype: 'audio/ogg; codecs=opus', ptt: true });
+            }
+
+            try { await ctx.react('✅'); } catch {}
+
+        } catch (err) {
+            logger.error(`[VV] Error: ${err.message}`);
+            try { await ctx.react('❌'); } catch {}
+            
+            // Agar media waqai expire ho chuki ho
+            await ctx.reply(`> ❌ *Error:*\n> ╰─➤ Media expired ya delete ho chuki hai.\n> ╰─➤ Naya View-Once message bhej kar try karein.`);
         }
-
-        try { await ctx.react(emoji); } catch {}
-
-        // Media Type check karo
-        const normalized = normalizeMessageContent(data.quoted) || data.quoted;
-        let type = null;
-        if (normalized.imageMessage) type = 'image';
-        else if (normalized.videoMessage) type = 'video';
-        else if (normalized.audioMessage) type = 'audio';
-        else if (normalized.conversation || normalized.extendedTextMessage) type = 'text';
-
-        if (!type) throw new Error('Ye View-Once media nahi hai.');
-
-        // Text handle karo
-        if (type === 'text') {
-          const text = normalized.conversation || normalized.extendedTextMessage?.text;
-          await ctx.reply(`> 🔓 *VIEW-ONCE TEXT*\n\n> ${text}`);
-          try { await ctx.react('✅'); } catch {}
-          return;
-        }
-
-        // 🚀 MAGIC FIX: downloadMediaMessage use karo
-        const fakeMsg = {
-          key: { remoteJid: ctx.from, id: data.info.stanzaId, fromMe: false, participant: data.info.participant },
-          message: data.quoted
-        };
-
-        const buffer = await downloadMediaMessage(
-          fakeMsg,
-          'buffer',
-          {},
-          { logger, reuploadRequest: ctx.sock.updateMediaMessage }
-        );
-
-        const caption = `> ${emoji} *${title}*\n> ────────────────\n> 📁 \`Type : ${type.toUpperCase()}\`\n> ────────────────\n> 💫 _POWERED BY ARSLAN MD_ 💫`;
-
-        if (type === 'image') {
-          await ctx.send({ image: buffer, caption });
-        } else if (type === 'video') {
-          await ctx.send({ video: buffer, caption });
-        } else if (type === 'audio') {
-          await ctx.send({ audio: buffer, mimetype: 'audio/ogg; codecs=opus', ptt: true });
-        }
-
-        try { await ctx.react('✅'); } catch {}
-      } catch (err) {
-        logger.error(`[VV] Error: ${err.message}`);
-        try { await ctx.react('❌'); } catch {}
-        await ctx.reply(`> ❌ *Error:*\n> ╰─➤ Media expired ya download nahi ho saka.`);
-      }
-    },
-  };
-}
-
-export const vv = createRevealCommand({ name: 'vv', aliases: ['viewonce', 'reveal'], emoji: '🔓', title: 'VIEW-ONCE REVEALED' });
-export const forward = createRevealCommand({ name: 'forward', aliases: ['fw'], emoji: '🔄', title: 'FORWARDED' });
+    }
+};
