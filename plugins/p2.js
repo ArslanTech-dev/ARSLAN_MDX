@@ -1,3 +1,8 @@
+// plugins/nsfw.js
+// ARSLAN MDX — NSFW Image Plugin (15 cmds)
+// APIs: waifu.pics (primary) + nekobot.xyz (fallback)
+// ESM only. Drop into plugins/ — no other file changes needed.
+
 import axios from 'axios';
 import { Readable, PassThrough } from 'stream';
 import ffmpeg from 'fluent-ffmpeg';
@@ -5,9 +10,10 @@ import ffmpegInstaller from '@ffmpeg-installer/ffmpeg';
 
 ffmpeg.setFfmpegPath(ffmpegInstaller.path);
 
-// ── cooldown ───────────────────────────────────────────────
+// ─── cooldown ────────────────────────────────────────────────
 const cooldowns = new Map();
 const COOLDOWN_MS = 3_000;
+
 function isOnCooldown(jid) {
     const last = cooldowns.get(jid) ?? 0;
     if (Date.now() - last < COOLDOWN_MS) return true;
@@ -15,17 +21,15 @@ function isOnCooldown(jid) {
     return false;
 }
 
-// ── gif → mp4 in memory ────────────────────────────────────
+// ─── gif → mp4 (in-memory, no disk) ─────────────────────────
 function convertGifToMp4(gifBuffer) {
     return new Promise((resolve, reject) => {
         const chunks = [];
         const input  = Readable.from(gifBuffer);
         const output = new PassThrough();
-
-        output.on('data', (chunk) => chunks.push(chunk));
-        output.on('end',  () => resolve(Buffer.concat(chunks)));
+        output.on('data',  c  => chunks.push(c));
+        output.on('end',   () => resolve(Buffer.concat(chunks)));
         output.on('error', reject);
-
         ffmpeg(input)
             .inputFormat('gif')
             .outputFormat('mp4')
@@ -42,118 +46,153 @@ function convertGifToMp4(gifBuffer) {
     });
 }
 
-// ── fetchers ───────────────────────────────────────────────
-async function fromNekosBest(cat) {
-    const r = await axios.get(`https://nekos.best/api/v2/${cat}`, { timeout: 8000 });
-    const url = r.data?.results?.[0]?.url;
-    if (!url) throw new Error('no url');
+// ─── fetch helpers ───────────────────────────────────────────
+
+// waifu.pics — returns { url } inside .data
+async function fromWaifuPics(endpoint) {
+    const res = await axios.get(
+        `https://api.waifu.pics/nsfw/${endpoint}`,
+        { timeout: 8_000 }
+    );
+    const url = res.data?.url;
+    if (!url) throw new Error('waifu.pics: no url in response');
     return url;
 }
+
+// nekobot — returns { message } which is the image url
 async function fromNekobot(type) {
-    const r = await axios.get(`https://nekobot.xyz/api/image?type=${type}`, { timeout: 8000 });
-    if (!r.data?.message) throw new Error('no url');
-    return r.data.message;
-}
-async function fromWaifuPics(cat) {
-    const r = await axios.get(`https://api.waifu.pics/nsfw/${cat}`, { timeout: 8000 });
-    if (!r.data?.url) throw new Error('no url');
-    return r.data.url;
-}
-async function fetchWithFallback(chain) {
-    let lastErr;
-    for (const fn of chain) {
-        try { return await fn(); } catch (e) { lastErr = e; }
-    }
-    throw lastErr ?? new Error('all providers failed');
-}
-async function dlBuffer(url) {
-    const r = await axios.get(url, { responseType: 'arraybuffer', timeout: 15000 });
-    return Buffer.from(r.data);
+    const res = await axios.get(
+        `https://nekobot.xyz/api/image?type=${type}`,
+        { timeout: 8_000 }
+    );
+    const url = res.data?.message;
+    if (!url) throw new Error(`nekobot: no url for type=${type}`);
+    return url;
 }
 
-// ── gif commands ───────────────────────────────────────────
-const CMDS = {
-    nsfwkiss:    { chain: [() => fromNekosBest('kiss'),     () => fromNekobot('hentai')],    emoji: '💋', label: 'NSFW KISS'    },
-    nsfwlick:    { chain: [() => fromNekosBest('lick'),     () => fromNekobot('blowjob')],   emoji: '👅', label: 'NSFW LICK'    },
-    nsfwfuck:    { chain: [() => fromNekobot('anal'),       () => fromNekobot('hanal')],     emoji: '🔥', label: 'NSFW FUCK'    },
-    nsfwcum:     { chain: [() => fromNekobot('cum'),        () => fromNekobot('hentai')],    emoji: '💦', label: 'NSFW CUM'     },
-    nsfwbj:      { chain: [() => fromWaifuPics('blowjob'),  () => fromNekobot('blowjob')],   emoji: '👄', label: 'NSFW BJ'      },
-    nsfwboobs:   { chain: [() => fromNekobot('hboobs'),     () => fromNekobot('boobs')],     emoji: '🍒', label: 'NSFW BOOBS'   },
-    nsfwass:     { chain: [() => fromNekobot('hass'),       () => fromNekobot('ass')],       emoji: '🍑', label: 'NSFW ASS'     },
-    nsfwpussy:   { chain: [() => fromNekobot('pussy'),      () => fromNekobot('hmidriff')],  emoji: '🌸', label: 'NSFW PUSSY'   },
-    nsfwhentai:  { chain: [() => fromNekobot('hentai'),     () => fromWaifuPics('waifu')],   emoji: '🎌', label: 'NSFW HENTAI'  },
-    nsfwneko:    { chain: [() => fromNekobot('hneko'),      () => fromWaifuPics('neko')],    emoji: '🐱', label: 'NSFW NEKO'    },
-    nsfwspank:   { chain: [() => fromNekosBest('pat'),      () => fromNekobot('hass')],      emoji: '👋', label: 'NSFW SPANK'   },
-    nsfwsuck:    { chain: [() => fromNekobot('blowjob'),    () => fromWaifuPics('blowjob')], emoji: '💋', label: 'NSFW SUCK'    },
-    nsfwpaizuri: { chain: [() => fromNekobot('paizuri'),    () => fromNekobot('hboobs')],    emoji: '🍑', label: 'NSFW PAIZURI' },
-    nsfwthigh:   { chain: [() => fromNekobot('hthigh'),     () => fromNekobot('thigh')],     emoji: '🦵', label: 'NSFW THIGH'   },
-    nsfwtrap:    { chain: [() => fromWaifuPics('trap'),     () => fromNekobot('hkitsune')],  emoji: '🌈', label: 'NSFW TRAP'    },
-};
+// download buffer from url
+async function downloadBuffer(url) {
+    const res = await axios.get(url, {
+        responseType: 'arraybuffer',
+        timeout: 15_000,
+    });
+    return Buffer.from(res.data);
+}
 
-// ── run handler ────────────────────────────────────────────
-async function runCmd(ctx, cmd) {
-    if (isOnCooldown(ctx.sender)) {
-        return ctx.reply(
-            `> ⏳ *Cooldown Active!*\n` +
-            `> ────────────────\n` +
-            `> *3 seconds* wait karo.\n` +
-            `> ────────────────\n` +
-            `> 💫 _POWERED BY ARSLAN MD_ 💫`
-        );
-    }
+// ─── send helper (handles gif→mp4 or plain image) ────────────
+async function sendMedia(ctx, url, caption) {
+    const isGif = url.toLowerCase().includes('.gif');
+    const buf   = await downloadBuffer(url);
 
-    try { await ctx.react('⏳'); } catch {}
-
-    const { chain, emoji, label } = CMDS[cmd];
-
-    try {
-        const url    = await fetchWithFallback(chain);
-        const gifBuf = await dlBuffer(url);
-        const mp4Buf = await convertGifToMp4(gifBuf);
-
-        const cap =
-            `> ╔══════════════════════╗\n` +
-            `> ║  ${emoji} *ARSLAN MDX* ${emoji}  ║\n` +
-            `> ╚══════════════════════╝\n` +
-            `> ────────────────\n` +
-            `> 🎞️ *GIF:* ${label}\n` +
-            `> ⚠️ *18+ Content Only*\n` +
-            `> ────────────────\n` +
-            `> 💫 _POWERED BY ARSLAN MD_ 💫`;
-
+    if (isGif) {
+        const mp4 = await convertGifToMp4(buf);
         await ctx.send({
-            video:       mp4Buf,
+            video:       mp4,
             mimetype:    'video/mp4',
             gifPlayback: true,
-            caption:     cap,
+            caption,
         });
-
-        await ctx.react('✅');
-
-    } catch (err) {
-        await ctx.react('❌');
-        await ctx.reply(
-            `> ❌ *GIF Failed*\n` +
-            `> ────────────────\n` +
-            `> *${label}* unavailable.\n` +
-            `> ────────────────\n` +
-            `> 💫 _POWERED BY ARSLAN MD_ 💫`
-        );
+    } else {
+        await ctx.send({
+            image:   buf,
+            caption,
+            mimetype: 'image/jpeg',
+        });
     }
 }
 
-export const nsfwkiss    = { name: 'nsfwkiss',    aliases: ['gifkiss'],    async run(ctx) { await runCmd(ctx, 'nsfwkiss');    } };
-export const nsfwlick    = { name: 'nsfwlick',    aliases: ['giflick'],    async run(ctx) { await runCmd(ctx, 'nsfwlick');    } };
-export const nsfwfuck    = { name: 'nsfwfuck',    aliases: ['giffuck'],    async run(ctx) { await runCmd(ctx, 'nsfwfuck');    } };
-export const nsfwcum     = { name: 'nsfwcum',     aliases: ['gifcum'],     async run(ctx) { await runCmd(ctx, 'nsfwcum');     } };
-export const nsfwbj      = { name: 'nsfwbj',      aliases: ['gifbj'],      async run(ctx) { await runCmd(ctx, 'nsfwbj');      } };
-export const nsfwboobs   = { name: 'nsfwboobs',   aliases: ['gifboobs'],   async run(ctx) { await runCmd(ctx, 'nsfwboobs');   } };
-export const nsfwass     = { name: 'nsfwass',     aliases: ['gifass'],     async run(ctx) { await runCmd(ctx, 'nsfwass');     } };
-export const nsfwpussy   = { name: 'nsfwpussy',   aliases: ['gifpussy'],   async run(ctx) { await runCmd(ctx, 'nsfwpussy');   } };
-export const nsfwhentai  = { name: 'nsfwhentai',  aliases: ['gifhentai'],  async run(ctx) { await runCmd(ctx, 'nsfwhentai');  } };
-export const nsfwneko    = { name: 'nsfwneko',    aliases: ['gifneko'],    async run(ctx) { await runCmd(ctx, 'nsfwneko');    } };
-export const nsfwspank   = { name: 'nsfwspank',   aliases: ['gifspank'],   async run(ctx) { await runCmd(ctx, 'nsfwspank');   } };
-export const nsfwsuck    = { name: 'nsfwsuck',    aliases: ['gifsuck'],    async run(ctx) { await runCmd(ctx, 'nsfwsuck');    } };
-export const nsfwpaizuri = { name: 'nsfwpaizuri', aliases: ['gifpaizuri'], async run(ctx) { await runCmd(ctx, 'nsfwpaizuri'); } };
-export const nsfwthigh   = { name: 'nsfwthigh',   aliases: ['gifthigh'],   async run(ctx) { await runCmd(ctx, 'nsfwthigh');   } };
-export const nsfwtrap    = { name: 'nsfwtrap',     aliases: ['giftrap'],    async run(ctx) { await runCmd(ctx, 'nsfwtrap');    } };
+// ─── UI builder ──────────────────────────────────────────────
+function makeCaption(cmd, label) {
+    return [
+        `╔══════════════════════╗`,
+        `║   🔞 ARSLAN MDX NSFW  ║`,
+        `╚══════════════════════╝`,
+        ``,
+        `> 🏷️ *Command:* _.${cmd}_`,
+        `> 🎯 *Category:* ${label}`,
+        `────────────────`,
+        `> 💫 _POWERED BY ARSLAN MD_ 💫`,
+    ].join('\n');
+}
+
+// ─── command map ─────────────────────────────────────────────
+// [waifuPicsEndpoint | null, nekobotType | null, label]
+const NSFW_CMDS = {
+    // cmd            [waifuPics,    nekobot,       label]
+    boobs:            ['waifu',      'boobs',       '🍒 Boobs'],
+    tits:             ['waifu',      'boobs',       '🍒 Tits'],
+    ass:              ['waifu',      'ass',         '🍑 Ass'],
+    pussy:            ['waifu',      'pussy',       '🌸 Pussy'],
+    fuck:             ['waifu',      'hentai',      '🔥 Fuck'],
+    blowjob:          ['blowjob',    'blowjob',     '💋 Blowjob'],
+    bj:               ['blowjob',    'blowjob',     '💋 BJ'],
+    hentai:           ['waifu',      'hentai',      '🎌 Hentai'],
+    neko:             ['neko',       'hneko',       '🐱 Neko'],
+    cum:              ['waifu',      'cum',         '💦 Cum'],
+    paizuri:          ['waifu',      'hentai',      '🫲 Paizuri'],
+    thigh:            ['waifu',      'hthigh',      '🦵 Thigh'],
+    gonewild:         ['waifu',      'pgif',        '🌊 Gone Wild'],
+    feet:             ['waifu',      'hfeet',       '🦶 Feet'],
+    trap:             ['waifu',      'trap',        '🌀 Trap'],
+};
+
+// ─── handler factory ─────────────────────────────────────────
+async function handleNsfwCmd(ctx, cmd, waifuEp, nekobotType, label) {
+    if (isOnCooldown(ctx.sender)) {
+        return ctx.reply('> ⏳ _Cooldown active. Wait 3 seconds._');
+    }
+
+    await ctx.react('🔞');
+
+    let url = null;
+    const errors = [];
+
+    // try waifu.pics first
+    if (waifuEp) {
+        try {
+            url = await fromWaifuPics(waifuEp);
+        } catch (e) {
+            errors.push(`waifu.pics(${waifuEp}): ${e.message}`);
+            console.error(`[nsfw:${cmd}] waifu.pics failed:`, e.message);
+        }
+    }
+
+    // fallback: nekobot
+    if (!url && nekobotType) {
+        try {
+            url = await fromNekobot(nekobotType);
+        } catch (e) {
+            errors.push(`nekobot(${nekobotType}): ${e.message}`);
+            console.error(`[nsfw:${cmd}] nekobot failed:`, e.message);
+        }
+    }
+
+    if (!url) {
+        console.error(`[nsfw:${cmd}] ALL providers failed:`, errors);
+        return ctx.reply(
+            `> ❌ _Sare API providers fail ho gaye. Console check karo._`
+        );
+    }
+
+    try {
+        const caption = makeCaption(cmd, label);
+        await sendMedia(ctx, url, caption);
+    } catch (e) {
+        console.error(`[nsfw:${cmd}] sendMedia failed:`, e.message);
+        await ctx.reply(`> ❌ _Media send karne mein error: ${e.message}_`);
+    }
+}
+
+// ─── register commands ────────────────────────────────────────
+export default async function nsfwPlugin(ctx) {
+    const { command } = ctx;
+    const entry = NSFW_CMDS[command];
+    if (!entry) return;
+
+    const [waifuEp, nekobotType, label] = entry;
+    await handleNsfwCmd(ctx, command, waifuEp, nekobotType, label);
+}
+
+export const commands = Object.keys(NSFW_CMDS);
+export const description = 'NSFW image commands (15 cmds) — waifu.pics + nekobot';
+export const category = 'NSFW';
