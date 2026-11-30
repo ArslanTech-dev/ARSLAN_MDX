@@ -6,7 +6,7 @@
  * ╚══════════════════════════════════════════════════════════════════╝
  */
 
-import { downloadContentFromMessage } from '@whiskeysockets/baileys';
+import { downloadContentFromMessage } from '@redxbaileys-v1';
 import { cleanJid } from '../utils/helper.js';
 import logger from '../utils/logger.js';
 
