@@ -9,7 +9,7 @@
     "dev": "node --watch server.js"
   },
   "dependencies": {
-    "@whiskeysockets/baileys": "npm:@ms-nicky/baileys@latest",
+    "redxbailays-v1": "7.0.0-rc15",
     "@hapi/boom": "^10.0.1",
     "express": "^4.21.2",
     "fs-extra": "^11.3.0",
