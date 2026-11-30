@@ -6,7 +6,7 @@
  * ═══════════════════════════════════════════════════════════════════
  */
 
-import { normalizeMessageContent } from '@whiskeysockets/baileys';
+import { normalizeMessageContent } from 'redxbailays-v1';
 import { getAnimeVideoBuffer } from '../lib/animeReaction.js';
 import logger from '../utils/logger.js';
 
