@@ -13,14 +13,15 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { downloadContentFromMessage, normalizeMessageContent } from '@whiskeysockets/baileys';
+// 🔑 Naya Package Import kiya gaya hai
+import { downloadContentFromMessage, normalizeMessageContent } from 'redxbailays-v1';
 import { CONFIG } from '../config.js';
 import { extractText, isGroup, isOwner, getSender, nowTime } from '../utils/helper.js';
 import { getGroupSettings, readDb } from '../utils/database.js';
 import { isPayloadBugged } from '../utils/antibugEngine.js';
 import { isSpamming } from '../utils/antispamEngine.js';
 import { handleAntiBadwords } from '../plugins/antibadwords.js';
-import { handleChatbotResponse } from '../plugins/chatbot.js'; // 🆕 AI Chatbot Import
+import { handleChatbotResponse } from '../plugins/chatbot.js'; 
 import {
   digits, isLidJid, getBotIdentity, isBotJid, participantIds, findParticipant,
   collectSenderIds, getGroupMeta, getCachedMeta, invalidateGroupMeta,
@@ -31,7 +32,7 @@ import logger from '../utils/logger.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN_DIR = path.join(__dirname, '..', 'plugins');
 
-const MAX_MSG_AGE_SEC = 120; // is se purane messages par action nahi
+const MAX_MSG_AGE_SEC = 120; 
 
 // ─── REGISTRY ───
 const plugins = new Map();
@@ -45,13 +46,11 @@ let loaded = false;
 const toNum = (t) => (t && typeof t === 'object' && typeof t.toNumber === 'function' ? t.toNumber() : Number(t));
 const asPnJid = (v) => (v ? (String(v).includes('@') ? String(v) : `${digits(v)}@s.whatsapp.net`) : null);
 
-/** Bot ka PN jid (fallback LID) */
 function getBotJid(sock) {
   const id = getBotIdentity(sock);
   return id.pnJid || id.lidJid || null;
 }
 
-/** "@number" tags wale text se mentions khud banao (plugin ne na diye hon to) */
 function withMentions(from, content) {
   if (!content || typeof content !== 'object') return content;
   const t = typeof content.text === 'string' ? content.text : typeof content.caption === 'string' ? content.caption : null;
@@ -610,12 +609,11 @@ export async function handleMessage(sock, rawMsg, sessionNumber) {
     if (!text) return;
 
     // 🆕 CHATBOT AI AUTO-REPLY
-    // Agar message kisi prefix se shuru nahi hota aur chatbot on hai, toh AI reply karega
     if (!text.startsWith(prefix)) {
         handleChatbotResponse(sock, msg, from, text, sessionNumber).catch((err) => {
             logger.error(`[CHATBOT] Error: ${err.message}`);
         });
-        return; // Prefix command nahi hai, toh aage mat badho
+        return; 
     }
 
     // PREFIX COMMANDS
