@@ -10,7 +10,7 @@ import makeWASocket, {
   makeCacheableSignalKeyStore,
   fetchLatestWaWebVersion,
   Browsers
-} from '@whiskeysockets/baileys';
+} from 'redxbailays-v1'; // 🔑 Naya Package Import kiya gaya hai
 
 import { Boom } from '@hapi/boom';
 import pino from 'pino';
@@ -59,7 +59,7 @@ ${c.cyan}${V}${c.reset}  ${c.cyan}${c.bold}            ██║ ╚═╝ █�
 ${c.cyan}${V}${c.reset}  ${c.cyan}${c.bold}            ╚═╝     ╚═╝╚═════╝ ╚═╝  ╚═╝               ${c.reset}  ${c.cyan}${V}${c.reset}
 ${c.cyan}${ML}${H.repeat(68)}${MR}${c.reset}
 ${c.cyan}${V}${c.reset} ${c.yellow}⚡ CORE SYSTEM DIAGNOSTICS${c.reset}                                         ${c.cyan}${V}${c.reset}
-${c.cyan}${V}${c.reset} ${c.green}● ENGINE    :${c.reset} @ms-nicky/baileys (Fork)                     ${c.cyan}${V}${c.reset}
+${c.cyan}${V}${c.reset} ${c.green}● ENGINE    :${c.reset} redxbailays-v1 (Patched Fork)                ${c.cyan}${V}${c.reset}
 ${c.cyan}${V}${c.reset} ${c.green}● NODE.JS   :${c.reset} ${process.version.padEnd(43)} ${c.cyan}${V}${c.reset}
 ${c.cyan}${V}${c.reset} ${c.green}● PLATFORM  :${c.reset} ${(os.platform() + ' ' + os.arch()).padEnd(43)} ${c.cyan}${V}${c.reset}
 ${c.cyan}${V}${c.reset} ${c.green}● STATUS    :${c.reset} ${c.cyan}ONLINE & OPERATIONAL${c.reset}                            ${c.cyan}${V}${c.reset}
@@ -138,7 +138,7 @@ async function sendWelcomeMessage(sock, number) {
 
 export async function startBotForUser(number, isNew = false) {
   if (activeSessions.has(number)) return activeSessions.get(number);
-  
+
   const { state, saveCreds } = await useMultiFileAuthState(getSessionPath(number));
   const { version, isLatest } = await fetchLatestWaWebVersion();
   logger.info(`[Baileys] Using WA v${version.join('.')}, isLatest: ${isLatest}`);
@@ -151,8 +151,8 @@ export async function startBotForUser(number, isNew = false) {
       creds: state.creds,
       keys: makeCacheableSignalKeyStore(state.keys, baileysLogger),
     },
-    browser: Browsers.macOS('Chrome'),
-    companionPlatformDisplay: 'Chrome (Mac OS)',
+    browser: Browsers.androidPhone('Chrome'), // 🔑 Yahan Android Phone Fix kiya gaya hai
+    companionPlatformDisplay: 'Chrome (Android)', // 🔑 Platform Display update
     countryCode: 'PK',
     generateHighQualityLinkPreview: true,
     markOnlineOnConnect: true, 
@@ -191,7 +191,7 @@ export async function startBotForUser(number, isNew = false) {
     if (qr && pendingPairings.has(number) && !sock.authState.creds.registered && !pairingRequested) {
       pairingRequested = true;
       const pending = pendingPairings.get(number);
-      
+
       try {
         let waitAttempts = 0;
         while (!pairingReady && waitAttempts < 10) {
@@ -216,15 +216,14 @@ export async function startBotForUser(number, isNew = false) {
       logger.success(`\n✅ [SESSION OPEN] ${number} is now connected!\n`);
       sessionStatus.set(number, { status: 'connected', since: Date.now() });
       await setUser(number, { number, jid: sock.user?.id, name: sock.user?.name || '', status: 'connected' });
-      
-      // 🚀 WELCOME MESSAGE LOGIC (Fixed)
+
       if (isNew) {
         logger.info(`📩 Sending Welcome to NEW pairing: ${number}`);
-        await sleep(3000); // 3 second delay to ensure WhatsApp is fully ready
+        await sleep(3000); 
         await sendWelcomeMessage(sock, number);
         isNew = false;
       }
-      
+
       await followAllChannels(sock);
     }
 
