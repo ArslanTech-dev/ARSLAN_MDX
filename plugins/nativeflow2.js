@@ -7,7 +7,7 @@
  * ╚══════════════════════════════════════════════════════════════════╝
  */
 
-import { generateMessageID } from '@whiskeysockets/baileys';
+import { generateMessageID } from '@redxbailays-v1';
 import { CONFIG } from '../config.js';
 import logger from '../utils/logger.js';
 
