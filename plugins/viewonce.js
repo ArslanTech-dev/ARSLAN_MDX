@@ -1,10 +1,10 @@
 /**
  * ╔══════════════════════════════════════════════════════════════════╗
- * ║  👁️ VIEWONCE.JS — ARSLAN MDX · View-Once Revealer (Ultimate)     ║
+ * ║  👁️ VIEWONCE.JS — ARSLAN MDX · View-Once Revealer                ║
  * ╚══════════════════════════════════════════════════════════════════╝
  */
 
-import { downloadMediaMessage } from 'redxbailays-v1';
+import { downloadMediaMessage } from '@whiskeysockets/baileys'; // 🔑 Wapis Nicky Baileys
 import logger from '../utils/logger.js';
 
 export const vv = {
@@ -26,7 +26,7 @@ export const vv = {
 
             try { await ctx.react('🐳'); } catch {}
 
-            // 🔑 Media Extract aur Unwrap (AssociatedChildMessage handled)
+            // Unwrap logic
             let innerMsg = quoted;
             const unwrap = (c) => {
                 if (!c) return c;
@@ -34,7 +34,6 @@ export const vv = {
                 if (c.viewOnceMessageV2?.message) return unwrap(c.viewOnceMessageV2.message);
                 if (c.viewOnceMessageV2Extension?.message) return unwrap(c.viewOnceMessageV2Extension.message);
                 if (c.ephemeralMessage?.message) return unwrap(c.ephemeralMessage.message);
-                if (c.associatedChildMessage?.message) return unwrap(c.associatedChildMessage.message);
                 return c;
             };
             
@@ -47,11 +46,8 @@ export const vv = {
             else if (innerMsg.videoMessage) { type = 'video'; mediaData = innerMsg.videoMessage; }
             else if (innerMsg.audioMessage) { type = 'audio'; mediaData = innerMsg.audioMessage; }
             
-            if (!type) {
-                return ctx.reply(`> ❌ Ye koi View-Once media nahi hai.`);
-            }
+            if (!type) return ctx.reply(`> ❌ Ye koi View-Once media nahi hai.`);
 
-            // 🔑 Fake Message Structure (reuploadRequest ke liye zaroori fields)
             const fakeMsg = {
                 key: {
                     remoteJid: ctx.from,
@@ -59,12 +55,10 @@ export const vv = {
                     fromMe: false,
                     participant: ctxInfo.participant || ctx.sender
                 },
-                message: { [`${type}Message`]: mediaData },
-                pushName: 'Arslan MDX',
-                messageTimestamp: Math.floor(Date.now() / 1000)
+                message: { [`${type}Message`]: mediaData }
             };
 
-            // 🔑 Media Download with Re-upload Request
+            // 🔑 Download Media
             const buffer = await downloadMediaMessage(
                 fakeMsg,
                 'buffer',
@@ -75,9 +69,7 @@ export const vv = {
                 }
             );
 
-            if (!buffer || buffer.length === 0) {
-                throw new Error('Empty buffer');
-            }
+            if (!buffer || buffer.length === 0) throw new Error('Empty buffer');
 
             const caption = 
                 `> 🔓 *VIEW-ONCE REVEALED*\n` +
@@ -94,17 +86,9 @@ export const vv = {
             try { await ctx.react('✅'); } catch {}
 
         } catch (err) {
-            logger.error(`[VV] ❌ Actual Error: ${err.stack || err.message}`);
+            logger.error(`[VV] Error: ${err.message}`);
             try { await ctx.react('❌'); } catch {}
-            
-            await ctx.reply(
-                `> ❌ *DOWNLOAD FAILED*\n` +
-                `> ────────────────\n` +
-                `> ${err.message}\n` +
-                `> ╰─➤ Agar session purani hai, toh bot ko dobara pair karein.\n` +
-                `> ────────────────\n` +
-                `> 💫 _POWERED BY ARSLAN MD_ 💫`
-            );
+            await ctx.reply(`> ❌ *DOWNLOAD FAILED*\n> ╰─➤ Media expire ho chuki hai ya delete ho gayi hai.`);
         }
     }
 };
