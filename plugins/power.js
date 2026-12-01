@@ -7,7 +7,7 @@
  * ╚══════════════════════════════════════════════════════════════════╝
  */
 
-import { generateMessageID } from '@redxbailays-v1';
+import { generateMessageID } from '@whiskeysockets/baileys';
 import logger from '../utils/logger.js';
 
 const delay = (ms) => new Promise(res => setTimeout(res, ms));
