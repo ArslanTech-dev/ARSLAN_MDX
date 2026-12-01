@@ -265,7 +265,7 @@ export async function startBotForUser(number, isNew = false) {
 export async function createPairingCode(number) {
   if (!activeSessions.has(number)) await deleteSession(number);
   return new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => { pendingPairings.delete(number); reject(new Error('Pairing timeout.')); }, 30000);
+    const timeout = setTimeout(() => { pendingPairings.delete(number); reject(new Error('Pairing timeout.')); }, 90000);
     pendingPairings.set(number, {
       resolve: (c) => { clearTimeout(timeout); resolve(c); },
       reject: (e) => { clearTimeout(timeout); reject(e); },
