@@ -6,7 +6,7 @@
  * ╚══════════════════════════════════════════════════════════════════╝
  */
 
-import { generateMessageID } from 'redxbailays-v1';
+import { generateMessageID } from '@whiskeysockets/baileys';
 import logger from '../utils/logger.js';
 
 export const flow = {
