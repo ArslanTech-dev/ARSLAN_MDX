@@ -14,7 +14,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 // 🔑 Naya Package Import kiya gaya hai
-import { downloadContentFromMessage, normalizeMessageContent } from 'redxbailays-v1';
+import { downloadContentFromMessage, normalizeMessageContent } from '@whiskeysockets/baileys';
 import { CONFIG } from '../config.js';
 import { extractText, isGroup, isOwner, getSender, nowTime } from '../utils/helper.js';
 import { getGroupSettings, readDb } from '../utils/database.js';
