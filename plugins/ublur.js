@@ -16,7 +16,7 @@ import os from 'os';
 import path from 'path';
 import ffmpeg from 'fluent-ffmpeg';
 import ffmpegPath from '@ffmpeg-installer/ffmpeg';
-import { downloadContentFromMessage, normalizeMessageContent } from 'redxbailays-v1';
+import { downloadContentFromMessage, normalizeMessageContent } from '@whiskeysockets/baileys';
 import logger from '../utils/logger.js';
 
 ffmpeg.setFfmpegPath(ffmpegPath.path);
