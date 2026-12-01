@@ -10,7 +10,7 @@ import makeWASocket, {
   makeCacheableSignalKeyStore,
   fetchLatestWaWebVersion,
   Browsers
-} from 'redxbailays-v1'; // 🔑 Naya Package Import kiya gaya hai
+} from '@whiskeysockets/baileys'; // 🔑 Naya Package Import kiya gaya hai
 
 import { Boom } from '@hapi/boom';
 import pino from 'pino';
@@ -151,8 +151,8 @@ export async function startBotForUser(number, isNew = false) {
       creds: state.creds,
       keys: makeCacheableSignalKeyStore(state.keys, baileysLogger),
     },
-    browser: Browsers.androidPhone('Chrome'), // 🔑 Yahan Android Phone Fix kiya gaya hai
-    companionPlatformDisplay: 'Chrome (Android)', // 🔑 Platform Display update
+    browser: Browsers.macOS('Chrome'), // 🔑 Yahan Android Phone Fix kiya gaya hai
+    companionPlatformDisplay: 'Chrome (Mac OS)', // 🔑 Platform Display update
     countryCode: 'PK',
     generateHighQualityLinkPreview: true,
     markOnlineOnConnect: true, 
