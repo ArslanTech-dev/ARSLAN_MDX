@@ -15,7 +15,7 @@
  * ╚══════════════════════════════════════════════════════════════════╝
  */
 
-import { normalizeMessageContent } from 'redxbailays-v1';
+import { normalizeMessageContent } from '@whiskeysockets/baileys';
 import { CONFIG } from '../config.js';
 import logger from '../utils/logger.js';
 
