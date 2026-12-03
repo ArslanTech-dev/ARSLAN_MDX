@@ -1,4 +1,4 @@
-import { downloadMediaMessage, normalizeMessageContent } from '@whiskeysockets/baileys'; // 🔑 Wapis Nicky Baileys
+import { downloadMediaMessage, normalizeMessageContent } from '@whiskeysockets/baileys';
 import { cleanJid } from '../utils/helper.js';
 import logger from '../utils/logger.js';
 
@@ -27,35 +27,32 @@ export const viewonce2 = {
     if (innerMsg.viewOnceMessage) innerMsg = innerMsg.viewOnceMessage.message;
     if (innerMsg.viewOnceMessageV2) innerMsg = innerMsg.viewOnceMessageV2.message;
 
-    let type = null;
-    if (innerMsg.imageMessage) type = 'image';
-    else if (innerMsg.videoMessage) type = 'video';
-    else if (innerMsg.audioMessage) type = 'audio';
-    if (!type) return;
+    const type = Object.keys(innerMsg)[0];
+    if (!['imageMessage', 'videoMessage', 'audioMessage'].includes(type)) return;
 
     try { await react('📥'); } catch {}
 
     try {
       const fakeMsg = {
         key: { remoteJid: ctx.from, id: ctxInfo.stanzaId, fromMe: false, participant: ctxInfo.participant || sender },
-        message: { [`${type}Message`]: innerMsg[`${type}Message`] }
+        message: { [type]: innerMsg[type] }
       };
 
       const buffer = await downloadMediaMessage(fakeMsg, 'buffer', {}, { logger, reuploadRequest: sock.updateMediaMessage });
 
-      const caption = `> 🪾 *VIEW-ONCE RETRIEVED*\n> ────────────────\n> 📥 \`Type : ${type.toUpperCase()}\`\n> 👤 \`From : @${cleanJid(sender)}\`\n> ────────────────\n> 💫 _POWERED BY ARSLAN MD_ 💫`;
+      const caption = `> 🪾 *VIEW-ONCE RETRIEVED*\n> ────────────────\n> 📥 \`Type : ${type.replace('Message', '').toUpperCase()}\`\n> 👤 \`From : @${cleanJid(sender)}\`\n> ────────────────\n> 💫 _POWERED BY ARSLAN MD_ 💫`;
+
       const payload = { caption, mentions: [sender] };
-      
-      if (type === 'image') payload.image = buffer;
-      else if (type === 'video') payload.video = buffer;
-      else if (type === 'audio') { payload.audio = buffer; payload.mimetype = 'audio/ogg; codecs=opus'; payload.ptt = true; }
+      if (type === 'imageMessage') payload.image = buffer;
+      else if (type === 'videoMessage') payload.video = buffer;
+      else if (type === 'audioMessage') { payload.audio = buffer; payload.mimetype = 'audio/ogg; codecs=opus'; payload.ptt = true; }
 
       const botJid = sock.user?.id ? sock.user.id.split(':')[0] + '@s.whatsapp.net' : null;
       if (botJid) await sock.sendMessage(botJid, payload);
 
       try { await react('✅'); } catch {}
     } catch (err) {
-      logger.error(`[VV2] ❌ Failed: ${err.message}`);
+      logger.error(`[VV2] Failed: ${err.message}`);
       try { await react('❌'); } catch {}
     }
   },
