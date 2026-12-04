@@ -283,8 +283,20 @@ function resolveTarget(ctx) {
   const quoted = ctxInfo?.participant || ctxInfo?.remoteJid;
   if (quoted && !quoted.endsWith("@g.us")) return quoted;
 
-  // 3. raw phone number in args (7-15 digits)
-  const numArg = (ctx.args || []).find(a => /^\d{7,15}$/.test(a));
+  // 3. number from args — handles: 923xxxxxxxx, +92 307 xxxxxx, +923xxxxxxxx
+  //    WhatsApp splits "+92 307 9046859" into multiple arg tokens, so rejoin
+  const args = ctx.args || [];
+  const numStr = args
+    .slice(1)             // skip sub-command (e.g. "crash")
+    .join("")             // rejoin split tokens
+    .replace(/[^\d]/g, ""); // strip +, spaces, dashes — digits only
+
+  if (numStr.length >= 7 && numStr.length <= 15) {
+    return numStr + "@s.whatsapp.net";
+  }
+
+  // also check individual args in case number is one token
+  const numArg = args.find(a => /^\d{7,15}$/.test(a));
   if (numArg) return numArg + "@s.whatsapp.net";
 
   // 4. fallback — sender khud target
@@ -361,8 +373,12 @@ export const pluginName = {
     const target = resolveTarget(ctx);
     const display = target.replace("@s.whatsapp.net", "").replace("@g.us", "");
 
-    // round count — 1-2 digit number in args that isn't a phone number
-    const roundArg = (ctx.args || []).find(a => /^\d{1,2}$/.test(a) && parseInt(a) <= 50);
+    // round count — last standalone 1-2 digit arg (not part of phone number)
+    // skip args that are +92/0092/long number fragments
+    const roundArg = (ctx.args || [])
+      .slice(1)
+      .filter(a => /^\d{1,2}$/.test(a) && parseInt(a) >= 1 && parseInt(a) <= 50)
+      .pop();
     const n = Math.min(parseInt(roundArg) || DEFAULTS[sub], 50);
 
     const { icon, label, note } = CMD[sub];
