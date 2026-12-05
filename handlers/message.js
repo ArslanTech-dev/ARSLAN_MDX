@@ -1,20 +1,18 @@
 /**
  * ═══════════════════════════════════════════════════════════════════
- * 🧩 MESSAGE.JS — ARSLAN MDX (Ultimate v6.1 — LID Safe + Chatbot)
+ * 🧩 MESSAGE.JS — ARSLAN MDX (Ultimate v7 — Strong AntiDelete + VV)
  * ═══════════════════════════════════════════════════════════════════
- * ✅ Added AI Chatbot Auto-Reply (Pollinations)
- * ✅ Bot apni pehchan (PN + LID) khud jaanta hai 
- * ✅ Group admin/owner checks LID-safe
- * ✅ Proper mentions, Strong AntiLink, AntiDelete, AntiCall
- * ✅ Welcome / Goodbye, No-prefix plugins, Purane messages ignore
+ * ✅ ViewOnce Cache System (Auto-download on arrival)
+ * ✅ Ultra Strong Anti-Delete (Photos, Videos, Stickers, Voice)
+ * ✅ Premium Design for Security & Welcome Messages
+ * ✅ AI Chatbot Auto-Reply, LID Safe, No-Prefix Plugins
  * ═══════════════════════════════════════════════════════════════════
  */
 
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-// 🔑 Naya Package Import kiya gaya hai
-import { downloadContentFromMessage, normalizeMessageContent } from '@whiskeysockets/baileys';
+import { downloadMediaMessage, normalizeMessageContent } from '@whiskeysockets/baileys';
 import { CONFIG } from '../config.js';
 import { extractText, isGroup, isOwner, getSender, nowTime } from '../utils/helper.js';
 import { getGroupSettings, readDb } from '../utils/database.js';
@@ -40,6 +38,9 @@ const aliases = new Map();
 const noPrefixPlugins = [];
 let loaded = false;
 
+// ─── VIEW-ONCE CACHE (Memory) ───
+export const viewOnceCache = new Map();
+
 // ═══════════════════════════════════════════════════════════════════
 // 🛠️ SMALL HELPERS
 // ═══════════════════════════════════════════════════════════════════
@@ -47,8 +48,8 @@ const toNum = (t) => (t && typeof t === 'object' && typeof t.toNumber === 'funct
 const asPnJid = (v) => (v ? (String(v).includes('@') ? String(v) : `${digits(v)}@s.whatsapp.net`) : null);
 
 function getBotJid(sock) {
-  const id = getBotIdentity(sock);
-  return id.pnJid || id.lidJid || null;
+  const identity = getBotIdentity(sock);
+  return identity.pnJid || identity.lidJid || null;
 }
 
 function withMentions(from, content) {
@@ -60,6 +61,34 @@ function withMentions(from, content) {
   const haveDigits = new Set(have.map(digits));
   const auto = autoMentions(t, isGroup(from) ? getCachedMeta(from) : null).filter((j) => !haveDigits.has(digits(j)));
   return auto.length ? { ...content, mentions: [...have, ...auto] } : content;
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// 🚀 VIEW-ONCE BACKGROUND DOWNLOADER
+// ═══════════════════════════════════════════════════════════════════
+async function cacheViewOnceMessage(sock, msg) {
+    try {
+        const inner = normalizeMessageContent(msg.message) || msg.message;
+        const type = Object.keys(inner)[0];
+        if (!['imageMessage', 'videoMessage', 'audioMessage'].includes(type)) return;
+
+        const fakeMsg = { key: msg.key, message: inner };
+        const buffer = await downloadMediaMessage(
+            fakeMsg,
+            'buffer',
+            {},
+            { logger, reuploadRequest: sock.updateMediaMessage }
+        );
+
+        if (buffer && buffer.length > 0) {
+            viewOnceCache.set(msg.key.id, { type, buffer, mimetype: inner[type].mimetype });
+            // 1 ghante baad memory se clear kar do
+            setTimeout(() => viewOnceCache.delete(msg.key.id), 60 * 60 * 1000);
+            logger.info(`[CACHE] ViewOnce saved: ${msg.key.id}`);
+        }
+    } catch (e) {
+        logger.warn(`[CACHE] Failed to cache ViewOnce: ${e.message}`);
+    }
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -101,8 +130,7 @@ export async function loadPlugins() {
 const LINK_PATTERNS = [
   /(?:https?|ftp):\/\/\S+/i,
   /\bwww\.[^\s]+/i,
-  /\b(?:chat\.whatsapp\.com|wa\.me|whatsapp\.com\/channel|t\.me|telegram\.me|discord\.gg|discord\.com\/invite|youtu\.be|instagram\.com|facebook\.com|fb\.com|tiktok\.com|bit\.ly|tinyurl\.com)\/?\S*/i,
-  /(?<![@\w.-])(?:[a-z0-9-]+\.)+(?:com|net|org|io|me|gg|xyz|info|co|pk|in|tv|app|link|site|online|club|top|shop|store|ly|to|cc|ru|ai|dev|live|vip|fun|pro|biz|us|uk|ws|tk|ml|ga|cf|gq)\b(?:\/\S*)?/i
+  /\b(?:chat\.whatsapp\.com|wa\.me|whatsapp\.com\/channel|t\.me|telegram\.me|discord\.gg|discord\.com\/invite|youtu\.be|instagram\.com|facebook\.com|fb\.com|tiktok\.com|bit\.ly|tinyurl\.com)\/?\S*/i
 ];
 
 const hasLink = (text) => !!text && LINK_PATTERNS.some((re) => re.test(text));
@@ -114,9 +142,7 @@ function extractAllText(msg) {
     parts.push(
       c.extendedTextMessage?.matchedText,
       c.documentMessage?.caption,
-      c.documentWithCaptionMessage?.message?.documentMessage?.caption,
-      c.buttonsMessage?.contentText,
-      c.templateMessage?.hydratedTemplate?.hydratedContentText
+      c.documentWithCaptionMessage?.message?.documentMessage?.caption
     );
   } catch {}
   return [...new Set(parts.filter(Boolean))].join('\n');
@@ -144,7 +170,7 @@ async function handleAntilink(sock, msg, from, sender, senderIds) {
     if (action === 'kick') {
       await sock.groupParticipantsUpdate(from, [sender], 'remove').catch(() => {});
       await sock.sendMessage(from, {
-        text: `> 🔗 *ANTI-LINK*\n> ────────────────\n> 👤 *User:* ${tag}\n> 🚫 Link bheja — group se remove kar diya.\n> ────────────────\n${footer}`,
+        text: `> 🔗 *ANTI-LINK TRIGGERED*\n> ────────────────\n> 👤 *User:* ${tag}\n> 🚫 Link detected. User removed.\n> ────────────────\n${footer}`,
         mentions: [sender]
       });
     } else if (action === 'warn') {
@@ -153,23 +179,23 @@ async function handleAntilink(sock, msg, from, sender, senderIds) {
       const entry = linkWarns.get(key);
       const count = entry && now - entry.ts < LINK_WARN_TTL ? entry.count + 1 : 1;
       linkWarns.set(key, { count, ts: now });
+      
       if (linkWarns.size > 1000) linkWarns.delete(linkWarns.keys().next().value);
 
       if (count >= LINK_WARN_LIMIT) {
         linkWarns.delete(key);
         await sock.groupParticipantsUpdate(from, [sender], 'remove').catch(() => {});
         await sock.sendMessage(from, {
-          text: `> 🔗 *ANTI-LINK*\n> ────────────────\n> 👤 *User:* ${tag}\n> 🚫 ${LINK_WARN_LIMIT}/${LINK_WARN_LIMIT} warnings — remove kar diya.\n> ────────────────\n${footer}`,
+          text: `> 🔗 *ANTI-LINK: KICKED*\n> ────────────────\n> 👤 *User:* ${tag}\n> 🚫 ${LINK_WARN_LIMIT}/${LINK_WARN_LIMIT} warnings reached.\n> ────────────────\n${footer}`,
           mentions: [sender]
         });
       } else {
         await sock.sendMessage(from, {
-          text: `> 🔗 *ANTI-LINK*\n> ────────────────\n> 👤 *User:* ${tag}\n> ⚠️ *Warning:* ${count}/${LINK_WARN_LIMIT}\n> 🚫 Is group mein links allowed nahi hain.\n> ────────────────\n${footer}`,
+          text: `> 🔗 *ANTI-LINK WARNING*\n> ────────────────\n> 👤 *User:* ${tag}\n> ⚠️ *Warning:* ${count}/${LINK_WARN_LIMIT}\n> 🚫 Links are not allowed here.\n> ────────────────\n${footer}`,
           mentions: [sender]
         });
       }
     }
-    logger.info(`[ANTILINK] ${action} → ${digits(sender)} in ${from}`);
     return true;
   } catch (err) {
     logger.error(`[AntiLink] ${err.message}`);
@@ -178,13 +204,11 @@ async function handleAntilink(sock, msg, from, sender, senderIds) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
-// 🗑️ ANTI-DELETE (Strong)
+// 🗑️ ANTI-DELETE (Ultra Strong & Premium)
 // ═══════════════════════════════════════════════════════════════════
 const messageCache = new Map();
 const CACHE_MAX_MSGS = 1500;
-const MEDIA_MAX_BYTES = 8 * 1024 * 1024;
-const MEDIA_CACHE_BUDGET = 80 * 1024 * 1024;
-let mediaBytes = 0;
+const MEDIA_MAX_BYTES = 50 * 1024 * 1024; // Increased to 50MB for videos
 
 const MEDIA_KINDS = [
   ['imageMessage', 'image'], ['videoMessage', 'video'], ['audioMessage', 'audio'],
@@ -198,57 +222,23 @@ function pickMedia(content) {
   return null;
 }
 
-function dropEntry(id) {
-  const e = messageCache.get(id);
-  if (e?.media?.buffer) mediaBytes -= e.media.buffer.length;
-  messageCache.delete(id);
-}
-
-function evictOldest() {
-  while (messageCache.size > CACHE_MAX_MSGS || mediaBytes > MEDIA_CACHE_BUDGET) {
-    const oldest = messageCache.keys().next().value;
-    if (oldest === undefined) break;
-    dropEntry(oldest);
-  }
-}
-
-async function downloadNode(node, type) {
-  const stream = await downloadContentFromMessage(node, type);
-  const chunks = [];
-  let size = 0;
-  for await (const c of stream) {
-    size += c.length;
-    if (size > MEDIA_MAX_BYTES) throw new Error('too big');
-    chunks.push(c);
-  }
-  return Buffer.concat(chunks);
-}
-
-async function prefetchMedia(id) {
-  const entry = messageCache.get(id);
-  if (!entry) return;
-  const spec = pickMedia(entry.msg.message);
-  if (!spec) return;
-  const size = Number(toNum(spec.node.fileLength) || 0);
-  if (size && size > MEDIA_MAX_BYTES) return;
-  try {
-    const buffer = await downloadNode(spec.node, spec.type);
-    if (!messageCache.has(id)) return;
-    entry.media = {
-      type: spec.type, buffer, mimetype: spec.node.mimetype, fileName: spec.node.fileName,
-      ptt: !!spec.node.ptt, gif: !!spec.node.gifPlayback, caption: spec.node.caption || ''
-    };
-    mediaBytes += buffer.length;
-    evictOldest();
-  } catch {}
+async function downloadNode(sock, node, type, msgKey) {
+    const fakeMsg = { key: msgKey, message: { [`${type}Message`]: node } };
+    return await downloadMediaMessage(
+        fakeMsg,
+        'buffer',
+        {},
+        { logger, reuploadRequest: sock.updateMediaMessage }
+    );
 }
 
 function cacheForAntiDelete(msg, from, sender, senderPn) {
   const id = msg.key.id;
   if (!id) return;
-  messageCache.set(id, { msg, from, sender, senderPn, pushName: msg.pushName || '', ts: Date.now(), media: null, handled: false });
-  evictOldest();
-  prefetchMedia(id);
+  messageCache.set(id, { msg, from, sender, senderPn, pushName: msg.pushName || '', ts: Date.now(), handled: false });
+  if (messageCache.size > CACHE_MAX_MSGS) {
+    messageCache.delete(messageCache.keys().next().value);
+  }
 }
 
 async function handleAntidelete(sock, updates) {
@@ -265,9 +255,9 @@ async function handleAntidelete(sock, updates) {
       const isDeleted = u.update?.message === null || st === 1 || st === 'REVOKE' || u.update?.messageStubParameters?.[0] === 'Message deleted';
       if (!isDeleted || !u.key?.id) continue;
 
-      // 🚨 FIX: Agar owner ne khud message delete kiya hai, toh ignore karo
+      // Owner ke message ignore karo
       if (u.key.fromMe === true) {
-          dropEntry(u.key.id);
+          messageCache.delete(u.key.id);
           continue;
       }
 
@@ -277,59 +267,61 @@ async function handleAntidelete(sock, updates) {
 
       const { msg: original, from, sender, senderPn, pushName } = entry;
       if (original.key.fromMe || isBotJid(sock, sender) || digits(sender) === digits(CONFIG.OWNER_NUMBER)) {
-        dropEntry(u.key.id);
+        messageCache.delete(u.key.id);
         continue;
       }
 
-      let chatLabel = 'DM';
+      let chatLabel = 'Direct Message';
       if (isGroup(from)) {
         const meta = getCachedMeta(from) || (await getGroupMeta(sock, from));
-        chatLabel = `Group — ${meta?.subject || 'Unknown'}`;
+        chatLabel = `Group: ${meta?.subject || 'Unknown'}`;
       }
 
       const mentionJid = bestMentionJid(senderPn, sender);
       const content = original.message || {};
       const spec = pickMedia(content);
-      const typeLabel = spec ? spec.type : 'text';
+      const typeLabel = spec ? spec.type.toUpperCase() : 'TEXT';
 
-      const header =
-        `> 🛡️ *ANTI-DELETE TRIGGERED*\n` +
-        `> ────────────────\n` +
-        `> 👤 *Sender:* @${digits(mentionJid)}${pushName ? ` (${pushName})` : ''}\n` +
-        `> 📍 \`Chat   : ${chatLabel}\`\n` +
-        `> 🗂️ \`Type   : ${typeLabel}\`\n` +
-        `> 🕒 \`Time   : ${nowTime()}\`\n` +
-        `> ────────────────\n` +
+      // 🎨 PREMIUM DESIGN
+      const header = 
+        `┌─❍「 🛡️ *ANTI-DELETE* 」❍─┐\n` +
+        `│ 👤 *Sender :* @${digits(mentionJid)}\n` +
+        `│ 📍 *Chat   :* ${chatLabel}\n` +
+        `│ 🗂️ *Type   :* ${typeLabel}\n` +
+        `│ 🕒 *Time   :* ${nowTime()}\n` +
+        `└───────────────────────┘\n\n` +
         `> 💫 _POWERED BY ARSLAN MD_ 💫`;
 
       try {
         if (spec) {
-          let media = entry.media;
-          if (!media?.buffer) {
-            const buffer = await downloadNode(spec.node, spec.type);
-            media = { type: spec.type, buffer, mimetype: spec.node.mimetype, fileName: spec.node.fileName, ptt: !!spec.node.ptt, gif: !!spec.node.gifPlayback, caption: spec.node.caption || '' };
-          }
-          const cap = media.caption ? `${header}\n\n> 📝 *Caption:* ${media.caption}` : header;
+          const buffer = await downloadNode(sock, spec.node, spec.type, original.key);
+          if (!buffer || buffer.length === 0) throw new Error('Empty buffer');
 
-          if (media.type === 'image') await sock.sendMessage(inbox, { image: media.buffer, caption: cap, mentions: [mentionJid] });
-          else if (media.type === 'video') await sock.sendMessage(inbox, { video: media.buffer, caption: cap, mimetype: media.mimetype, gifPlayback: media.gif, mentions: [mentionJid] });
-          else if (media.type === 'document') await sock.sendMessage(inbox, { document: media.buffer, mimetype: media.mimetype || 'application/octet-stream', fileName: media.fileName || 'file', caption: cap, mentions: [mentionJid] });
-          else {
+          if (spec.type === 'image') {
+            await sock.sendMessage(inbox, { image: buffer, caption: header, mentions: [mentionJid] });
+          } else if (spec.type === 'video') {
+            await sock.sendMessage(inbox, { video: buffer, caption: header, mimetype: spec.node.mimetype, mentions: [mentionJid] });
+          } else if (spec.type === 'document') {
+            await sock.sendMessage(inbox, { document: buffer, mimetype: spec.node.mimetype || 'application/octet-stream', fileName: spec.node.fileName || 'file', caption: header, mentions: [mentionJid] });
+          } else if (spec.type === 'audio') {
             await sock.sendMessage(inbox, { text: header, mentions: [mentionJid] });
-            if (media.type === 'audio') await sock.sendMessage(inbox, { audio: media.buffer, mimetype: media.mimetype || 'audio/mp4', ptt: media.ptt });
-            else await sock.sendMessage(inbox, { sticker: media.buffer });
+            await sock.sendMessage(inbox, { audio: buffer, mimetype: spec.node.mimetype || 'audio/mp4', ptt: !!spec.node.ptt });
+          } else if (spec.type === 'sticker') {
+            await sock.sendMessage(inbox, { sticker: buffer });
+            await sock.sendMessage(inbox, { text: header, mentions: [mentionJid] });
           }
         } else {
           const text = extractAllText(original);
           await sock.sendMessage(inbox, {
-            text: text ? `${header}\n\n> 📝 *Message:* ${text}` : `${header}\n\n> ℹ️ _Is message type ka content save nahi ho saka._`,
+            text: text ? `${header}\n\n> 📝 *Message:*\n> ${text}` : `${header}\n\n> ℹ️ _Media type not supported._`,
             mentions: [mentionJid]
           });
         }
       } catch (e) {
-        await sock.sendMessage(inbox, { text: `${header}\n\n> ⚠️ Media expired / download nahi ho saka.`, mentions: [mentionJid] }).catch(() => {});
+        logger.error(`[AntiDelete] Recovery failed: ${e.message}`);
+        await sock.sendMessage(inbox, { text: `${header}\n\n> ⚠️ *Media expired or unavailable.*`, mentions: [mentionJid] }).catch(() => {});
       }
-      dropEntry(u.key.id);
+      messageCache.delete(u.key.id);
     }
   } catch (err) {
     logger.error(`[AntiDelete] ${err.message}`);
@@ -337,7 +329,7 @@ async function handleAntidelete(sock, updates) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
-// 📵 ANTI-CALL (Strong)
+// 📵 ANTI-CALL (Ultra Strong & Premium)
 // ═══════════════════════════════════════════════════════════════════
 const handledCalls = new Set();
 
@@ -360,21 +352,22 @@ async function handleAntiCall(sock, calls) {
       try {
         await sock.rejectCall(call.id, call.from);
       } catch (e) {
-        logger.error(`[AntiCall] reject failed: ${e.message}`);
+        logger.error(`[AntiCall] Reject failed: ${e.message}`);
         continue;
       }
 
       if (call.isGroup) continue;
 
       const kind = call.isVideo ? 'Video Call' : 'Voice Call';
+      
+      // 🎨 PREMIUM DESIGN
       const callMsg =
-        `> 📵 *ANTI-CALL SYSTEM*\n` +
-        `> ────────────────\n` +
-        `> ⛔ \`Status : ${kind} Auto-Rejected\`\n` +
-        `> 💬 \`Reason : Security Protocol\`\n` +
-        `> 🕒 \`Time   : ${nowTime()}\`\n` +
-        `> ────────────────\n` +
-        `> 👉 _Please send a text message instead._\n\n` +
+        `┌─❍「 📵 *ANTI-CALL* 」❍─┐\n` +
+        `│ ⛔ *Status :* ${kind} Auto-Rejected\n` +
+        `│ 🛡️ *Reason :* Security Protocol\n` +
+        `│ 🕒 *Time   :* ${nowTime()}\n` +
+        `└───────────────────────┘\n\n` +
+        `> 📝 _Please send a text message instead._\n\n` +
         `> 💫 _POWERED BY ARSLAN MD_ 💫`;
 
       await sock.sendMessage(asPnJid(call.callerPn) || call.from, { text: callMsg }).catch(() => {});
@@ -385,7 +378,7 @@ async function handleAntiCall(sock, calls) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
-// 👋 WELCOME / GOODBYE
+// 👋 WELCOME / GOODBYE (Premium Design)
 // ═══════════════════════════════════════════════════════════════════
 function normalizeParticipants(list) {
   return (list || []).map((p) => {
@@ -431,13 +424,12 @@ async function handleGroupParticipants(sock, update) {
 
       if (action === 'add') {
         const caption =
-          `> 💚 *WELCOME TO THE GROUP*\n` +
-          `> ────────────────\n` +
-          `> 👋 Hey ${tag},\n` +
-          `> Welcome to *${subject}*!\n` +
-          (count ? `> 👥 \`Members : ${count}\`\n` : '') +
-          `> 🎉 We are glad to have you here.\n` +
-          `> ────────────────\n` +
+          `┌─❍「 💚 *WELCOME* 」❍─┐\n` +
+          `│ 👋 *Hey* ${tag},\n` +
+          `│ 🎉 Welcome to *${subject}*!\n` +
+          (count ? `│ 👥 *Members :* ${count}\n` : '') +
+          `└───────────────────────┘\n\n` +
+          `> We are glad to have you here.\n\n` +
           `> 💫 _POWERED BY ARSLAN MD_ 💫`;
 
         const pic = await getProfilePic(sock, p.pn || p.id);
@@ -452,14 +444,13 @@ async function handleGroupParticipants(sock, update) {
         const mentions = byJid ? [mentionJid, byJid] : [mentionJid];
 
         const caption =
-          `> 💔 *GOODBYE*\n` +
-          `> ────────────────\n` +
+          `┌─❍「 💔 *GOODBYE* 」❍─┐\n` +
           (remover
-            ? `> 👋 ${tag} User from group removed.\n> 🛑 *Removed by:* @${digits(byJid)}\n`
-            : `> 👋 ${tag} has left the group.\n`) +
-          `> 🥀 We will miss you in *${subject}*.\n` +
-          (count ? `> 👥 \`Members : ${count}\`\n` : '') +
-          `> ────────────────\n` +
+            ? `│ 🛑 ${tag} was removed.\n│ 👑 *By:* @${digits(byJid)}\n`
+            : `│ 👋 ${tag} has left.\n`) +
+          `│ 🥀 *Group:* ${subject}\n` +
+          (count ? `│ 👥 *Members :* ${count}\n` : '') +
+          `└───────────────────────┘\n\n` +
           `> 💫 _POWERED BY ARSLAN MD_ 💫`;
 
         await sock.sendMessage(id, { text: caption, mentions });
@@ -524,6 +515,15 @@ export async function handleMessage(sock, rawMsg, sessionNumber) {
     const inner = normalizeMessageContent(rawMsg.message) || rawMsg.message;
     const msg = inner === rawMsg.message ? rawMsg : { ...rawMsg, message: inner };
 
+    // 🆕 VIEW-ONCE AUTO CACHE (Aate hi save karo)
+    if (
+        rawMsg.message?.viewOnceMessage || 
+        rawMsg.message?.viewOnceMessageV2 || 
+        rawMsg.message?.viewOnceMessageV2Extension
+    ) {
+        cacheViewOnceMessage(sock, rawMsg);
+    }
+
     const proto = inner.protocolMessage;
     if (proto) {
       if ((proto.type === 0 || proto.type === 'REVOKE') && proto.key?.id) {
@@ -573,6 +573,7 @@ export async function handleMessage(sock, rawMsg, sessionNumber) {
       if (spamCheck.spam) return;
     }
 
+    // Anti-Delete Cache
     try {
       const db = await readDb();
       if (db.global_settings?.antiDelete && !msg.key.fromMe) {
