@@ -1,6 +1,6 @@
 /**
  * ╔══════════════════════════════════════════════════════════════════╗
- * ║  👁️ VIEWONCE.JS — ARSLAN MDX · Premium View-Once Revealer        ║
+ * ║  🤖 VIEWONCE.JS — ARSLAN MDX · Premium View-Once Revealer        ║
  * ╠══════════════════════════════════════════════════════════════════╣
  * ║  Commands: vv, viewonce, reveal (Owner Only)                     ║
  * ╚══════════════════════════════════════════════════════════════════╝
@@ -38,7 +38,7 @@ export const vv = {
                 );
             }
 
-            try { await ctx.react('👁️'); } catch {}
+            try { await ctx.react('🐳'); } catch {}
 
             let buffer = null;
             let type = null;
