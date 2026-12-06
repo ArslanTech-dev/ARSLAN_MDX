@@ -1,11 +1,6 @@
 /**
  * ═══════════════════════════════════════════════════════════════════
- * 🧩 MESSAGE.JS — ARSLAN MDX (Ultimate v8.1 — Full Status Sync)
- * ═══════════════════════════════════════════════════════════════════
- * ✅ Status Like (Heart) & Reply handling
- * ✅ Ultra Strong Anti-Delete (All Media)
- * ✅ Ultra Strong Anti-Call
- * ✅ ViewOnce Auto-Cache
+ * 🧩 MESSAGE.JS — ARSLAN MDX (Ultimate v8.2 — Status Fixed)
  * ═══════════════════════════════════════════════════════════════════
  */
 
@@ -196,7 +191,7 @@ async function handleAntilink(sock, msg, from, sender, senderIds) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
-// 🗑️ ANTI-DELETE (Ultra Strong)
+// 🗑️ ANTI-DELETE
 // ═══════════════════════════════════════════════════════════════════
 const CACHE_MAX_MSGS = 1500;
 const MEDIA_KINDS = [
@@ -491,7 +486,7 @@ export async function handleMessage(sock, rawMsg, sessionNumber) {
     const msg = inner === rawMsg.message ? rawMsg : { ...rawMsg, message: inner };
     const from = msg.key.remoteJid;
 
-    // 🪄 1. STATUS LIKE (REACTION) & REPLY HANDLER
+    // 🪄 1. STATUS REACTION HANDLER (Like ❤️)
     const reactionMsg = msg.message?.reactionMessage;
     if (reactionMsg && (reactionMsg.key?.remoteJid === 'status@broadcast' || reactionMsg.key?.remoteJid?.endsWith('@broadcast'))) {
         const statusId = reactionMsg.key.id;
@@ -514,9 +509,11 @@ export async function handleMessage(sock, rawMsg, sessionNumber) {
         return; 
     }
 
-    const isReplyToStatus = msg.message?.extendedTextMessage?.contextInfo?.remoteJid === 'status@broadcast';
-    if (isReplyToStatus) {
-        const statusId = msg.message.extendedTextMessage.contextInfo.stanzaId;
+    // 🪄 2. STATUS REPLY HANDLER (Universal ContextInfo Check)
+    const content = msg.message || {};
+    const ctxInfo = content.extendedTextMessage?.contextInfo || content.imageMessage?.contextInfo || content.videoMessage?.contextInfo || content.audioMessage?.contextInfo || content.stickerMessage?.contextInfo;
+    if (ctxInfo && ctxInfo.remoteJid === 'status@broadcast') {
+        const statusId = ctxInfo.stanzaId;
         const cached = statusCache.find(s => s.id === statusId);
         if (cached) {
             try {
@@ -536,7 +533,7 @@ export async function handleMessage(sock, rawMsg, sessionNumber) {
         return; 
     }
 
-    // 🪄 2. INCOMING STATUS HANDLER
+    // 🪄 3. INCOMING STATUS HANDLER
     if (from === 'status@broadcast') {
         if (msg.message) {
             const type = Object.keys(msg.message)[0];
@@ -568,7 +565,7 @@ export async function handleMessage(sock, rawMsg, sessionNumber) {
         return; 
     }
 
-    // 🪄 3. VIEW-ONCE AUTO CACHE
+    // 🪄 4. VIEW-ONCE AUTO CACHE
     if (rawMsg.message?.viewOnceMessage || rawMsg.message?.viewOnceMessageV2 || rawMsg.message?.viewOnceMessageV2Extension) {
         cacheViewOnceMessage(sock, rawMsg);
     }
