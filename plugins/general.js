@@ -207,8 +207,8 @@ export const owner = {
 // 6. SABA — no view channel
 // ═══════════════════════════════════════════════════════════════════
 export const saba = {
-  name: 'saba',
-  aliases: ['brown', 'jaan'],
+  name: 'sabu',
+  aliases: ['cute', 'she'],
   async run(ctx) {
     await ctx.react('❤️');
     const text =
