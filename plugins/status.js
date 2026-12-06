@@ -1,11 +1,3 @@
-/**
- * ╔══════════════════════════════════════════════════════════════════╗
- * ║  👁️‍🗨️ STATUS.JS — ARSLAN MDX · Secret Status Downloader          ║
- * ╠══════════════════════════════════════════════════════════════════╣
- * ║  Commands: status (st) [Owner Only]                              ║
- * ╚══════════════════════════════════════════════════════════════════╝
- */
-
 import { downloadMediaMessage } from '@whiskeysockets/baileys';
 import { statusCache } from '../handlers/message.js';
 import { cleanJid } from '../utils/helper.js';
@@ -30,6 +22,7 @@ export const status = {
     async run(ctx) {
         const arg = ctx.args[0]?.toLowerCase();
 
+        // 1. Auto-Mode Toggle
         if (arg === 'on' || arg === 'off') {
             const isOn = arg === 'on';
             try {
@@ -49,6 +42,7 @@ export const status = {
             }
         }
 
+        // 2. Manual Download (.status 1)
         if (arg && !isNaN(arg)) {
             const index = parseInt(arg) - 1;
             
@@ -89,6 +83,7 @@ export const status = {
             return;
         }
 
+        // 3. List Dikhao (.status)
         if (statusCache.length === 0) {
             return ctx.reply(
                 `┌─❍「 👁️‍🗨️ *${bold('STATUS SAVER')}* 」❍─┐\n` +
