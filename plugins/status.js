@@ -9,7 +9,7 @@
 import { downloadMediaMessage } from '@whiskeysockets/baileys';
 import { statusCache } from '../handlers/message.js';
 import { cleanJid } from '../utils/helper.js';
-import { readDb, writeDb } from '../utils/database.js'; // 🔑 Toggle ke liye DB import
+import { readDb, writeDb } from '../utils/database.js';
 import logger from '../utils/logger.js';
 
 const BOLD = {
@@ -30,7 +30,6 @@ export const status = {
     async run(ctx) {
         const arg = ctx.args[0]?.toLowerCase();
 
-        // 🆕 AUTO-MODE TOGGLE ON/OFF
         if (arg === 'on' || arg === 'off') {
             const isOn = arg === 'on';
             try {
@@ -42,7 +41,7 @@ export const status = {
                 const ui = `┌─❍「 🪾 *${bold('AUTO STATUS')}* 」❍─┐\n` +
                            `│ Status : ${isOn ? '✅ ON' : '❌ OFF'}\n` +
                            `└───────────────────────┘\n\n` +
-                           `> ${isOn ? 'Ab har status automatically download hoga.' : 'Ab sirf liked statuses download honge.'}\n\n` +
+                           `> ${isOn ? 'Ab har status automatically save hoga.' : 'Ab sirf liked/replied statuses save honge.'}\n\n` +
                            `> 💫 _POWERED BY ARSLAN MD_ 💫`;
                 return ctx.reply(ui);
             } catch (err) {
@@ -50,7 +49,6 @@ export const status = {
             }
         }
 
-        // ─── AGAR KOI NUMBER DIYA HAI (e.g. .status 1) ───
         if (arg && !isNaN(arg)) {
             const index = parseInt(arg) - 1;
             
@@ -91,7 +89,6 @@ export const status = {
             return;
         }
 
-        // ─── AGAR KOI ARGUMENT NAHI HAI (List Dikhao) ───
         if (statusCache.length === 0) {
             return ctx.reply(
                 `┌─❍「 👁️‍🗨️ *${bold('STATUS SAVER')}* 」❍─┐\n` +
