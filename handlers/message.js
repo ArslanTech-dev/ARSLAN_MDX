@@ -1,6 +1,6 @@
 /**
  * ═══════════════════════════════════════════════════════════════════
- * 🧩 MESSAGE.JS — ARSLAN MDX (Ultimate v8.2 — Status Fixed)
+ * 🧩 MESSAGE.JS — ARSLAN MDX (Ultimate v8.4 — Status Reverted & Fixed)
  * ═══════════════════════════════════════════════════════════════════
  */
 
@@ -486,68 +486,57 @@ export async function handleMessage(sock, rawMsg, sessionNumber) {
     const msg = inner === rawMsg.message ? rawMsg : { ...rawMsg, message: inner };
     const from = msg.key.remoteJid;
 
-    // 🪄 1. STATUS REACTION HANDLER (Like ❤️)
+    // 🪄 1. STATUS LIKE (REACTION) & REPLY HANDLER (Purana Working Logic)
     const reactionMsg = msg.message?.reactionMessage;
-    if (reactionMsg && (reactionMsg.key?.remoteJid === 'status@broadcast' || reactionMsg.key?.remoteJid?.endsWith('@broadcast'))) {
-        const statusId = reactionMsg.key.id;
-        const cached = statusCache.find(s => s.id === statusId);
+    const contentMsg = msg.message || {};
+    const ctxInfo = contentMsg.extendedTextMessage?.contextInfo || contentMsg.imageMessage?.contextInfo || contentMsg.videoMessage?.contextInfo || contentMsg.audioMessage?.contextInfo;
+
+    const statusIdToCheck = reactionMsg?.key?.id || ctxInfo?.stanzaId;
+
+    if (statusIdToCheck) {
+        const cached = statusCache.find(s => s.id === statusIdToCheck);
         if (cached) {
             try {
                 const buffer = await downloadMediaMessage(cached.msg, 'buffer', {}, { logger, reuploadRequest: sock.updateMediaMessage });
                 if (buffer) {
                     const ownerJid = sock.user.id.split(':')[0] + '@s.whatsapp.net';
                     const type = cached.type;
-                    let caption = `┌─❍「 🪾 *LIKED STATUS* 」❍─┐\n│ 👤 *From:* ${cached.pushName}\n└───────────────────────┘\n\n> 💫 _POWERED BY ARSLAN MD_ 💫`;
+                    let caption = `┌─❍「 🪾 *SAVED STATUS* 」❍─┐\n│ 👤 *From:* ${cached.pushName}\n└───────────────────────┘\n\n> 💫 _POWERED BY ARSLAN MD_ 💫`;
                     
                     if (type === 'imageMessage') await sock.sendMessage(ownerJid, { image: buffer, caption });
                     else if (type === 'videoMessage') await sock.sendMessage(ownerJid, { video: buffer, caption });
+                    else if (type === 'audioMessage') await sock.sendMessage(ownerJid, { audio: buffer, mimetype: 'audio/ogg; codecs=opus', ptt: true });
                     
-                    await sock.sendMessage(from, { react: { text: '✅', key: msg.key } });
+                    if (from !== 'status@broadcast' && !from.endsWith('@newsletter')) {
+                        await sock.sendMessage(from, { react: { text: '✅', key: msg.key } });
+                    }
                 }
-            } catch (e) { logger.error(`[STATUS LIKE ERR] ${e.message}`); }
+            } catch (e) { logger.error(`[STATUS SAVE ERR] ${e.message}`); }
+            return; 
         }
-        return; 
     }
 
-    // 🪄 2. STATUS REPLY HANDLER (Universal ContextInfo Check)
-    const content = msg.message || {};
-    const ctxInfo = content.extendedTextMessage?.contextInfo || content.imageMessage?.contextInfo || content.videoMessage?.contextInfo || content.audioMessage?.contextInfo || content.stickerMessage?.contextInfo;
-    if (ctxInfo && ctxInfo.remoteJid === 'status@broadcast') {
-        const statusId = ctxInfo.stanzaId;
-        const cached = statusCache.find(s => s.id === statusId);
-        if (cached) {
-            try {
-                const buffer = await downloadMediaMessage(cached.msg, 'buffer', {}, { logger, reuploadRequest: sock.updateMediaMessage });
-                if (buffer) {
-                    const ownerJid = sock.user.id.split(':')[0] + '@s.whatsapp.net';
-                    const type = cached.type;
-                    let caption = `┌─❍「 🪾 *REPLIED STATUS* 」❍─┐\n│ 👤 *From:* ${cached.pushName}\n└───────────────────────┘\n\n> 💫 _POWERED BY ARSLAN MD_ 💫`;
-                    
-                    if (type === 'imageMessage') await sock.sendMessage(ownerJid, { image: buffer, caption });
-                    else if (type === 'videoMessage') await sock.sendMessage(ownerJid, { video: buffer, caption });
-                    
-                    await sock.sendMessage(from, { react: { text: '✅', key: msg.key } });
-                }
-            } catch (e) { logger.error(`[STATUS REPLY ERR] ${e.message}`); }
-        }
-        return; 
-    }
-
-    // 🪄 3. INCOMING STATUS HANDLER
+    // 🪄 2. INCOMING STATUS HANDLER (Cache + AutoSave)
+    // Ye Status, Group Status aur Channel Status sab handle karega
     if (from === 'status@broadcast') {
         if (msg.message) {
-            const type = Object.keys(msg.message)[0];
+            let innerMsg = normalizeMessageContent(msg.message) || msg.message;
+            const type = Object.keys(innerMsg)[0];
+            
             if (['imageMessage', 'videoMessage', 'audioMessage'].includes(type)) {
+                // Cache mein save karo
                 statusCache.unshift({
                     id: msg.key.id,
                     sender: msg.key.participant || msg.participant,
                     pushName: msg.pushName || 'Unknown',
-                    msg: msg,
+                    msg: { key: msg.key, message: innerMsg }, 
                     type: type,
                     timestamp: Date.now()
                 });
-                if (statusCache.length > 20) statusCache.pop();
+                if (statusCache.length > 30) statusCache.pop();
+                logger.info(`[STATUS] Cached: ${msg.pushName || 'Unknown'}`);
 
+                // Auto-Save check (agar .status on hai)
                 try {
                     const db = await readDb();
                     if (db.global_settings?.autoStatus === true) {
@@ -565,7 +554,7 @@ export async function handleMessage(sock, rawMsg, sessionNumber) {
         return; 
     }
 
-    // 🪄 4. VIEW-ONCE AUTO CACHE
+    // 🪄 3. VIEW-ONCE AUTO CACHE
     if (rawMsg.message?.viewOnceMessage || rawMsg.message?.viewOnceMessageV2 || rawMsg.message?.viewOnceMessageV2Extension) {
         cacheViewOnceMessage(sock, rawMsg);
     }
