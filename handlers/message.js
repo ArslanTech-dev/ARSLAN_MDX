@@ -1,12 +1,11 @@
 /**
  * ═══════════════════════════════════════════════════════════════════
- * 🧩 MESSAGE.JS — ARSLAN MDX (Ultimate v8 — Bulletproof Core)
+ * 🧩 MESSAGE.JS — ARSLAN MDX (Ultimate v8.1 — Full Status Sync)
  * ═══════════════════════════════════════════════════════════════════
- * ✅ Ultra Strong Anti-Delete (All Media Types)
- * ✅ Ultra Strong Anti-Call (Dedupe & Reject)
- * ✅ Status Auto-Save & Like-to-Save
+ * ✅ Status Like (Heart) & Reply handling
+ * ✅ Ultra Strong Anti-Delete (All Media)
+ * ✅ Ultra Strong Anti-Call
  * ✅ ViewOnce Auto-Cache
- * ✅ Premium Box UI for all Security Alerts
  * ═══════════════════════════════════════════════════════════════════
  */
 
@@ -30,7 +29,6 @@ import logger from '../utils/logger.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN_DIR = path.join(__dirname, '..', 'plugins');
-
 const MAX_MSG_AGE_SEC = 120; 
 
 // ─── REGISTRY ───
@@ -124,7 +122,7 @@ export async function loadPlugins() {
 }
 
 // ═══════════════════════════════════════════════════════════════════
-// 🔗 ANTILINK (Strong)
+// 🔗 ANTILINK
 // ═══════════════════════════════════════════════════════════════════
 const LINK_PATTERNS = [
   /(?:https?|ftp):\/\/\S+/i,
@@ -310,7 +308,7 @@ async function handleAntidelete(sock, updates) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
-// 📵 ANTI-CALL (Ultra Strong)
+// 📵 ANTI-CALL
 // ═══════════════════════════════════════════════════════════════════
 async function handleAntiCall(sock, calls) {
   try {
@@ -355,7 +353,7 @@ async function handleAntiCall(sock, calls) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
-// 👋 WELCOME / GOODBYE (Premium Design)
+// 👋 WELCOME / GOODBYE
 // ═══════════════════════════════════════════════════════════════════
 function normalizeParticipants(list) {
   return (list || []).map((p) => {
@@ -493,36 +491,52 @@ export async function handleMessage(sock, rawMsg, sessionNumber) {
     const msg = inner === rawMsg.message ? rawMsg : { ...rawMsg, message: inner };
     const from = msg.key.remoteJid;
 
-    // 🆕 1. STATUS REACTION HANDLER (Jab tum Status Like karoge)
-    const reaction = msg.message?.reactionMessage;
-    if (reaction && reaction.key?.remoteJid === 'status@broadcast') {
-        const statusId = reaction.key.id;
+    // 🪄 1. STATUS LIKE (REACTION) & REPLY HANDLER
+    const reactionMsg = msg.message?.reactionMessage;
+    if (reactionMsg && (reactionMsg.key?.remoteJid === 'status@broadcast' || reactionMsg.key?.remoteJid?.endsWith('@broadcast'))) {
+        const statusId = reactionMsg.key.id;
         const cached = statusCache.find(s => s.id === statusId);
-        
         if (cached) {
             try {
                 const buffer = await downloadMediaMessage(cached.msg, 'buffer', {}, { logger, reuploadRequest: sock.updateMediaMessage });
                 if (buffer) {
                     const ownerJid = sock.user.id.split(':')[0] + '@s.whatsapp.net';
                     const type = cached.type;
-                    const senderName = cached.pushName;
-                    
-                    let caption = `┌─❍「 🪾 *${'LIKED STATUS'}* 」❍─┐\n│ 👤 *From:* ${senderName}\n└───────────────────────┘\n\n> 💫 _POWERED BY ARSLAN MD_ 💫`;
+                    let caption = `┌─❍「 🪾 *LIKED STATUS* 」❍─┐\n│ 👤 *From:* ${cached.pushName}\n└───────────────────────┘\n\n> 💫 _POWERED BY ARSLAN MD_ 💫`;
                     
                     if (type === 'imageMessage') await sock.sendMessage(ownerJid, { image: buffer, caption });
                     else if (type === 'videoMessage') await sock.sendMessage(ownerJid, { video: buffer, caption });
-                    else if (type === 'audioMessage') await sock.sendMessage(ownerJid, { audio: buffer, mimetype: 'audio/ogg; codecs=opus', ptt: true });
                     
                     await sock.sendMessage(from, { react: { text: '✅', key: msg.key } });
                 }
-            } catch (e) {
-                logger.error(`[STATUS LIKE] Error: ${e.message}`);
-            }
+            } catch (e) { logger.error(`[STATUS LIKE ERR] ${e.message}`); }
         }
         return; 
     }
 
-    // 🆕 2. STATUS BROADCAST HANDLER (Auto-Mode ON/OFF)
+    const isReplyToStatus = msg.message?.extendedTextMessage?.contextInfo?.remoteJid === 'status@broadcast';
+    if (isReplyToStatus) {
+        const statusId = msg.message.extendedTextMessage.contextInfo.stanzaId;
+        const cached = statusCache.find(s => s.id === statusId);
+        if (cached) {
+            try {
+                const buffer = await downloadMediaMessage(cached.msg, 'buffer', {}, { logger, reuploadRequest: sock.updateMediaMessage });
+                if (buffer) {
+                    const ownerJid = sock.user.id.split(':')[0] + '@s.whatsapp.net';
+                    const type = cached.type;
+                    let caption = `┌─❍「 🪾 *REPLIED STATUS* 」❍─┐\n│ 👤 *From:* ${cached.pushName}\n└───────────────────────┘\n\n> 💫 _POWERED BY ARSLAN MD_ 💫`;
+                    
+                    if (type === 'imageMessage') await sock.sendMessage(ownerJid, { image: buffer, caption });
+                    else if (type === 'videoMessage') await sock.sendMessage(ownerJid, { video: buffer, caption });
+                    
+                    await sock.sendMessage(from, { react: { text: '✅', key: msg.key } });
+                }
+            } catch (e) { logger.error(`[STATUS REPLY ERR] ${e.message}`); }
+        }
+        return; 
+    }
+
+    // 🪄 2. INCOMING STATUS HANDLER
     if (from === 'status@broadcast') {
         if (msg.message) {
             const type = Object.keys(msg.message)[0];
@@ -539,28 +553,22 @@ export async function handleMessage(sock, rawMsg, sessionNumber) {
 
                 try {
                     const db = await readDb();
-                    const autoStatus = db.global_settings?.autoStatus === true;
-                    if (autoStatus) {
+                    if (db.global_settings?.autoStatus === true) {
                         const buffer = await downloadMediaMessage(msg, 'buffer', {}, { logger, reuploadRequest: sock.updateMediaMessage });
                         if (buffer) {
                             const ownerJid = sock.user.id.split(':')[0] + '@s.whatsapp.net';
-                            const senderName = msg.pushName || 'Unknown';
-                            let caption = `┌─❍「 🪾 *${'AUTO STATUS'}* 」❍─┐\n│ 👤 *From:* ${senderName}\n└───────────────────────┘\n\n> 💫 _POWERED BY ARSLAN MD_ 💫`;
-                            
+                            let caption = `┌─❍「 🪾 *AUTO STATUS* 」❍─┐\n│ 👤 *From:* ${msg.pushName || 'Unknown'}\n└───────────────────────┘\n\n> 💫 _POWERED BY ARSLAN MD_ 💫`;
                             if (type === 'imageMessage') await sock.sendMessage(ownerJid, { image: buffer, caption });
                             else if (type === 'videoMessage') await sock.sendMessage(ownerJid, { video: buffer, caption });
-                            else if (type === 'audioMessage') await sock.sendMessage(ownerJid, { audio: buffer, mimetype: 'audio/ogg; codecs=opus', ptt: true });
                         }
                     }
-                } catch (e) {
-                    logger.error(`[STATUS AUTO] ${e.message}`);
-                }
+                } catch (e) { logger.error(`[AUTO STATUS ERR] ${e.message}`); }
             }
         }
         return; 
     }
 
-    // 🆕 3. VIEW-ONCE AUTO CACHE
+    // 🪄 3. VIEW-ONCE AUTO CACHE
     if (rawMsg.message?.viewOnceMessage || rawMsg.message?.viewOnceMessageV2 || rawMsg.message?.viewOnceMessageV2Extension) {
         cacheViewOnceMessage(sock, rawMsg);
     }
