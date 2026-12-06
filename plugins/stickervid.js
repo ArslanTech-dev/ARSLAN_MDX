@@ -1,9 +1,6 @@
 /**
  * ╔══════════════════════════════════════════════════════════════════╗
- * ║  🎬 STICKERVID.JS — ARSLAN MDX · Audio Sticker Creator           ║
- * ╠══════════════════════════════════════════════════════════════════╣
- * ║  Commands: stickervid, audiosticker, srvid                       ║
- * ║  Feature: Video/Image to Sticker with Embedded Audio             ║
+ * ║  🎬 STICKERVID.JS — ARSLAN MDX · Audio Sticker Creator (Fixed)   ║
  * ╚══════════════════════════════════════════════════════════════════╝
  */
 
@@ -15,23 +12,20 @@ import path from 'path';
 import os from 'os';
 import { createRequire } from 'module';
 import * as baileys from '@whiskeysockets/baileys';
-import ffmpegInstaller from '@ffmpeg-installer/ffmpeg';
 import logger from '../utils/logger.js';
 
 const require = createRequire(import.meta.url);
 const webp = require('node-webpmux');
-const { proto, prepareWAMessageMedia, downloadMediaMessage, normalizeMessageContent } = baileys;
+const ffmpegInstaller = require('@ffmpeg-installer/ffmpeg');
 
+const { proto, prepareWAMessageMedia, downloadMediaMessage, normalizeMessageContent } = baileys;
 const run = promisify(execFile);
 const ffmpegBin = ffmpegInstaller.path;
 
-const MAX_SEC = 25;       // Max audio duration
-const SESSION_SEC = 60;   // Session timeout for images
+const MAX_SEC = 25;
+const SESSION_SEC = 60;
 const sessions = (globalThis.__stickervidSessions ||= new Map());
 
-// ═══════════════════════════════════════════════════════════════════
-// 🛠️ HELPER FUNCTIONS
-// ═══════════════════════════════════════════════════════════════════
 function clearSession(key) {
     const session = sessions.get(key);
     if (session && session.timer) clearTimeout(session.timer);
@@ -83,7 +77,7 @@ async function videoToWebp(buffer) {
         out = (await ff(buffer, 'mp4', 'webp', ['-t', String(MAX_SEC), '-vf', `fps=${fps},${SCALE}`, '-c:v', 'libwebp', '-lossless', '0', '-compression_level', '6', '-q:v', String(q), '-loop', '0', '-preset', 'picture', '-an'])).data;
         if (out.length <= 880 * 1024) break;
     }
-    if (out.length > 1024 * 1024) throw new Error('Video is too long or too detailed for a sticker. Use a shorter clip.');
+    if (out.length > 1024 * 1024) throw new Error('Video is too long or too detailed for a sticker.');
     return out;
 }
 
@@ -96,7 +90,7 @@ async function toSticker(buffer, kind, pack, author) {
     if (kind === 'video') data = await videoToWebp(buffer);
     else if (kind === 'image') data = await imageToWebp(buffer);
 
-    const json = { 'sticker-pack-id': 'com.rahman.stickervid', 'sticker-pack-name': pack, 'sticker-pack-publisher': author, emojis: ['🎬'] };
+    const json = { 'sticker-pack-id': 'com.arslan.stickervid', 'sticker-pack-name': pack, 'sticker-pack-publisher': author, emojis: ['🎬'] };
     const head = Buffer.from([0x49, 0x49, 0x2a, 0x00, 0x08, 0x00, 0x00, 0x00, 0x01, 0x00, 0x41, 0x57, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x16, 0x00, 0x00, 0x00]);
     const body = Buffer.from(JSON.stringify(json), 'utf-8');
     const exif = Buffer.concat([head, body]);
@@ -110,7 +104,7 @@ async function toSticker(buffer, kind, pack, author) {
 
 async function toAudioMessage(sock, buffer, ext, fallbackSec = 0) {
     const { data, stderr } = await ff(buffer, ext, 'ogg', ['-vn', '-map', '0:a:0', '-t', String(MAX_SEC), '-af', 'aresample=48000:async=1:first_pts=0', '-c:a', 'libopus', '-b:a', '48k', '-vbr', 'on', '-compression_level', '10', '-ac', '1', '-ar', '48000', '-application', 'audio', '-avoid_negative_ts', 'make_zero', '-f', 'ogg']);
-    if (data.length < 200) throw new Error('Audio is empty or too short.');
+    if (data.length < 200) throw new Error('Audio is empty.');
 
     const times = [...stderr.matchAll(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/g)].pop();
     const real = times ? +times[1] * 3600 + +times[2] * 60 + +times[3] : 0;
@@ -123,17 +117,22 @@ async function toAudioMessage(sock, buffer, ext, fallbackSec = 0) {
     return audioMessage;
 }
 
-async function sendAudioSticker(sock, chat, sticker, animated, audioMsg) {
-    patchProto(proto);
-    const prepared = await prepareWAMessageMedia({ sticker, isAnimated: animated }, { upload: sock.waUploadToServer });
-    prepared.stickerMessage.isAnimated = Boolean(animated);
-    prepared.stickerMessage.audioMessage = audioMsg;
+async function sendAudioSticker(sock, chat, sticker, animated, audioMsg, msg) {
+    try {
+        patchProto(proto);
+        const prepared = await prepareWAMessageMedia({ sticker, isAnimated: animated }, { upload: sock.waUploadToServer });
+        prepared.stickerMessage.isAnimated = Boolean(animated);
+        prepared.stickerMessage.audioMessage = audioMsg;
 
-    await sock.relayMessage(chat, {
-        __proto__: prepared,
-        audioStickerMessage: { message: prepared },
-        messageContextInfo: { messageSecret: randomBytes(32) }
-    }, {});
+        await sock.relayMessage(chat, {
+            __proto__: prepared,
+            audioStickerMessage: { message: prepared },
+            messageContextInfo: { messageSecret: randomBytes(32) }
+        }, { messageId: msg.key.id });
+    } catch (err) {
+        logger.error(`[stickervid] sendAudioSticker failed: ${err.message}`);
+        throw err;
+    }
 }
 
 function patchProto(proto) {
@@ -152,15 +151,6 @@ function patchProto(proto) {
             }
             return w;
         };
-
-        const fromObject = M.StickerMessage.fromObject;
-        if (typeof fromObject === 'function') {
-            M.StickerMessage.fromObject = function (object) {
-                const msg = fromObject.call(this, object);
-                if (object?.audioMessage) msg.audioMessage = M.AudioMessage?.fromObject ? M.AudioMessage.fromObject(object.audioMessage) : object.audioMessage;
-                return msg;
-            };
-        }
     }
 
     const encode = M.encode;
@@ -180,35 +170,14 @@ function patchProto(proto) {
         return w;
     };
 
-    const fromObject = M.fromObject;
-    if (typeof fromObject === 'function') {
-        M.fromObject = function (object) {
-            const msg = fromObject.call(this, object);
-            if (object?.audioStickerMessage) {
-                const inner = object.audioStickerMessage.message || object.audioStickerMessage;
-                if (inner?.stickerMessage && object.audioStickerMessage.message?.stickerMessage?.audioMessage) {
-                    inner.stickerMessage.audioMessage = object.audioStickerMessage.message.stickerMessage.audioMessage;
-                }
-                msg.audioStickerMessage = { message: inner };
-                delete msg.stickerMessage;
-                if (inner) Object.setPrototypeOf(msg, inner);
-            }
-            return msg;
-        };
-    }
-
     M.__stickervidPatched = true;
 }
 
-// ═══════════════════════════════════════════════════════════════════
-// 🚀 MAIN PLUGIN EXPORT
-// ═══════════════════════════════════════════════════════════════════
 export const stickervid = {
     name: 'stickervid',
     aliases: ['audiosticker', 'srvid'],
     async run(ctx) {
         const { sock, msg, from, sender, args, prefix, reply, react } = ctx;
-        patchProto(proto);
 
         const key = `${from}:${sender}`;
         const session = sessions.get(key);
@@ -216,46 +185,39 @@ export const stickervid = {
 
         try {
             if (/^(batal|cancel)$/i.test(arg)) {
-                if (!session) return reply('❌ ɴᴏ ᴀᴄᴛɪᴠᴇ sᴛɪᴄᴋᴇʀ ᴠɪᴅ sᴇssɪᴏɴ.');
+                if (!session) return reply('❌ No active session.');
                 clearSession(key);
-                return reply('✅ sᴛɪᴄᴋᴇʀ ᴠɪᴅ sᴇssɪᴏɴ ᴄᴀɴᴄᴇʟʟᴇᴅ.');
+                return reply('✅ Session cancelled.');
             }
 
             const media = getMedia(sock, msg);
 
             if (!media) {
                 return reply(
-                    `🎬 sᴛɪᴄᴋᴇʀ ᴠɪᴅ\n\n` +
-                    `🎬 sᴇɴᴅ / ʀᴇᴘʟʏ ᴀ ᴠɪᴅᴇᴏ ᴡɪᴛʜ ${prefix}${this.name}\n` +
-                    `↳ ᴄʀᴇᴀᴛᴇs ᴛʜᴇ ᴀᴜᴅɪᴏ sᴛɪᴄᴋᴇʀ ɪɴsᴛᴀɴᴛʟʏ\n` +
-                    `🖼️ sᴇɴᴅ / ʀᴇᴘʟʏ ᴀ ᴘʜᴏᴛᴏ ᴏʀ sᴛɪᴄᴋᴇʀ ᴡɪᴛʜ ${prefix}${this.name}\n` +
-                    `↳ ᴛʜᴇɴ ʀᴇᴘʟʏ ᴡɪᴛʜ ᴀᴜᴅɪᴏ / ᴠɴ (ᴍᴀx ${SESSION_SEC} sᴇᴄs)\n` +
-                    `⚙️ ᴘᴀᴄᴋ ɴᴀᴍᴇ: ${prefix}${this.name} Pack|Author\n` +
-                    `❌ ᴄᴀɴᴄᴇʟ: ${prefix}${this.name} cancel`
+                    `🎬 *STICKER VID*\n\n` +
+                    `🎬 Reply to a *video* with \`.stickervid\` to make an audio sticker.\n` +
+                    `🖼️ Reply to an *image* with \`.stickervid\`, then reply to the bot with audio.\n` +
+                    `❌ Cancel: \`.stickervid cancel\``
                 );
             }
 
             if (session && (media.kind === 'audio' || media.kind === 'video')) {
                 await react('⏳');
                 const audio = await toAudioMessage(sock, await media.download(), media.kind === 'video' ? 'mp4' : 'ogg', media.seconds);
-                await sendAudioSticker(sock, from, session.sticker, session.animated, audio);
+                await sendAudioSticker(sock, from, session.sticker, session.animated, audio, msg);
                 clearSession(key);
                 await react('✅');
                 return;
             }
 
             if (media.kind === 'audio') {
-                return reply(
-                    `🖼️ sᴇɴᴅ ᴀ ᴘʜᴏᴛᴏ / sᴛɪᴄᴋᴇʀ ғɪʀsᴛ ᴡɪᴛʜ ${prefix}${this.name},\n` +
-                    `ᴛʜᴇɴ ʀᴇᴘʟʏ ᴡɪᴛʜ ᴛʜᴇ ᴀᴜᴅɪᴏ.`
-                );
+                return reply(`🖼️ Reply to an *image* first with \`.stickervid\`, then reply with audio.`);
             }
 
             await react('⏳');
             let [pack, author] = arg.split('|').map((v) => v.trim());
-            
-            pack = pack || 'ᴀʀsʟᴀɴ ᴍᴅx';
-            author = author || 'ᴀʀsʟᴀɴ ᴛᴇᴄʜ';
+            pack = pack || 'ARSLAN MDX';
+            author = author || 'ARSLAN TECH';
 
             const buffer = await media.download();
             const sticker = await toSticker(buffer, media.kind, pack, author);
@@ -264,18 +226,23 @@ export const stickervid = {
             if (media.kind === 'video') {
                 try {
                     const audio = await toAudioMessage(sock, buffer, 'mp4', media.seconds);
-                    await sendAudioSticker(sock, from, sticker, true, audio);
+                    await sendAudioSticker(sock, from, sticker, true, audio, msg);
                     await react('✅');
                     return;
                 } catch (e) {
-                    logger.warn(`[stickervid] video without audio, opening session: ${e.message}`);
+                    logger.warn(`[stickervid] Video has no audio. Sending normal sticker.`);
+                    // Fallback to normal video sticker
+                    await ctx.send({ sticker: sticker });
+                    await react('✅');
+                    return;
                 }
             }
 
+            // For images: open session for audio
             clearSession(key);
             const timer = setTimeout(() => {
                 if (sessions.delete(key)) {
-                    sock.sendMessage(from, { text: '⌛ sᴇssɪᴏɴ ᴇxᴘɪʀᴇᴅ. sᴇɴᴅ ᴛʜᴇ ɪᴍᴀɢᴇ ᴀɢᴀɪɴ ᴛᴏ sᴛᴀʀᴛ ᴏᴠᴇʀ.' }, { quoted: msg }).catch(() => {});
+                    sock.sendMessage(from, { text: '⌛ Session expired. Send the image again.' }, { quoted: msg }).catch(() => {});
                 }
             }, SESSION_SEC * 1000);
             if (timer.unref) timer.unref();
@@ -284,16 +251,16 @@ export const stickervid = {
             await react('🖼️');
 
             return reply(
-                `✅ sᴛɪᴄᴋᴇʀ ᴠɪᴅ sᴇssɪᴏɴ ᴀᴄᴛɪᴠᴇ\n\n` +
-                `⏱️ ᴛɪᴍᴇ: ${SESSION_SEC} sᴇᴄs\n` +
-                `🎙️ ɴᴏᴡ ʀᴇᴘʟʏ ᴡɪᴛʜ ᴀ ᴠᴏɪᴄᴇ ɴᴏᴛᴇ / ᴀᴜᴅɪᴏ / ᴠɪᴅᴇᴏ ᴜsɪɴɢ ${prefix}${this.name}\n` +
-                `❌ ᴄᴀɴᴄᴇʟ: ${prefix}${this.name} cancel`
+                `✅ *Session Active!*\n\n` +
+                `⏱️ Time: ${SESSION_SEC} secs\n` +
+                `🎙️ Now reply with a *Voice Note* or *Audio* using \`.stickervid\`\n` +
+                `❌ Cancel: \`.stickervid cancel\``
             );
 
         } catch (e) {
             logger.error(`[stickervid] Error: ${e.message}`);
             await react('❌');
-            await reply(`❌ ғᴀɪʟᴇᴅ ᴛᴏ ᴄʀᴇᴀᴛᴇ ᴛʜᴇ sᴛɪᴄᴋᴇʀ:\n${String(e.message || e).split('\n')[0].slice(0, 200)}`).catch(() => {});
+            await reply(`❌ *Failed:*\n${String(e.message || e).split('\n')[0].slice(0, 150)}`).catch(() => {});
         }
     }
 };
