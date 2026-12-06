@@ -1,3 +1,11 @@
+/**
+ * ╔══════════════════════════════════════════════════════════════════╗
+ * ║  👁️‍🗨️ STATUS.JS — ARSLAN MDX · Secret Status Downloader          ║
+ * ╠══════════════════════════════════════════════════════════════════╣
+ * ║  Commands: status (st) [Owner Only]                              ║
+ * ╚══════════════════════════════════════════════════════════════════╝
+ */
+
 import { downloadMediaMessage } from '@whiskeysockets/baileys';
 import { statusCache } from '../handlers/message.js';
 import { cleanJid } from '../utils/helper.js';
@@ -22,7 +30,7 @@ export const status = {
     async run(ctx) {
         const arg = ctx.args[0]?.toLowerCase();
 
-        // 1. Auto-Mode Toggle
+        // Toggle Auto-Mode
         if (arg === 'on' || arg === 'off') {
             const isOn = arg === 'on';
             try {
@@ -34,7 +42,7 @@ export const status = {
                 const ui = `┌─❍「 🪾 *${bold('AUTO STATUS')}* 」❍─┐\n` +
                            `│ Status : ${isOn ? '✅ ON' : '❌ OFF'}\n` +
                            `└───────────────────────┘\n\n` +
-                           `> ${isOn ? 'Ab har status automatically save hoga.' : 'Ab sirf liked/replied statuses save honge.'}\n\n` +
+                           `> ${isOn ? 'Ab har naya status automatically save hoga.' : 'Ab sirf liked/replied statuses save honge.'}\n\n` +
                            `> 💫 _POWERED BY ARSLAN MD_ 💫`;
                 return ctx.reply(ui);
             } catch (err) {
@@ -42,7 +50,7 @@ export const status = {
             }
         }
 
-        // 2. Manual Download (.status 1)
+        // Manual Download (.status 1)
         if (arg && !isNaN(arg)) {
             const index = parseInt(arg) - 1;
             
@@ -78,12 +86,12 @@ export const status = {
             } catch (err) {
                 logger.error(`[STATUS] Download failed: ${err.message}`);
                 try { await ctx.react('❌'); } catch {}
-                await ctx.reply(`> ❌ *${bold('FAILED')}*\n> ╰─➤ Status expire ho chuka hai.`);
+                await ctx.reply(`> ❌ *${bold('FAILED')}*\n> ╰─➤ Status expire ho chuka hai ya media unavailable hai.`);
             }
             return;
         }
 
-        // 3. List Dikhao (.status)
+        // List Statuses
         if (statusCache.length === 0) {
             return ctx.reply(
                 `┌─❍「 👁️‍🗨️ *${bold('STATUS SAVER')}* 」❍─┐\n` +
