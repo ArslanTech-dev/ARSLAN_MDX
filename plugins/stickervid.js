@@ -1,6 +1,6 @@
 /**
  * ╔══════════════════════════════════════════════════════════════════╗
- * ║  🎬 STICKERVID.JS — ARSLAN MDX · Audio Sticker Creator (Fixed)   ║
+ * ║  🎬 STICKERVID.JS — ARSLAN MDX · Audio Sticker Creator (Safe)    ║
  * ╚══════════════════════════════════════════════════════════════════╝
  */
 
@@ -11,16 +11,24 @@ import fs from 'fs/promises';
 import path from 'path';
 import os from 'os';
 import { createRequire } from 'module';
-import * as baileys from '@whiskeysockets/baileys';
+import { proto, prepareWAMessageMedia, downloadMediaMessage, normalizeMessageContent } from '@whiskeysockets/baileys';
 import logger from '../utils/logger.js';
 
 const require = createRequire(import.meta.url);
-const webp = require('node-webpmux');
-const ffmpegInstaller = require('@ffmpeg-installer/ffmpeg');
-
-const { proto, prepareWAMessageMedia, downloadMediaMessage, normalizeMessageContent } = baileys;
 const run = promisify(execFile);
-const ffmpegBin = ffmpegInstaller.path;
+
+// Safe Loaders (Agar package na ho toh crash na kare)
+let webp, ffmpegBin;
+try {
+    webp = require('node-webpmux');
+} catch (e) {
+    webp = null;
+}
+try {
+    ffmpegBin = require('@ffmpeg-installer/ffmpeg').path;
+} catch (e) {
+    ffmpegBin = 'ffmpeg'; // Fallback to system ffmpeg
+}
 
 const MAX_SEC = 25;
 const SESSION_SEC = 60;
@@ -77,7 +85,7 @@ async function videoToWebp(buffer) {
         out = (await ff(buffer, 'mp4', 'webp', ['-t', String(MAX_SEC), '-vf', `fps=${fps},${SCALE}`, '-c:v', 'libwebp', '-lossless', '0', '-compression_level', '6', '-q:v', String(q), '-loop', '0', '-preset', 'picture', '-an'])).data;
         if (out.length <= 880 * 1024) break;
     }
-    if (out.length > 1024 * 1024) throw new Error('Video is too long or too detailed for a sticker.');
+    if (out.length > 1024 * 1024) throw new Error('Video is too long for a sticker. Use a shorter clip.');
     return out;
 }
 
@@ -86,6 +94,8 @@ async function imageToWebp(buffer) {
 }
 
 async function toSticker(buffer, kind, pack, author) {
+    if (!webp) throw new Error('node-webpmux package is missing. Run: npm install node-webpmux');
+    
     let data = buffer;
     if (kind === 'video') data = await videoToWebp(buffer);
     else if (kind === 'image') data = await imageToWebp(buffer);
@@ -179,6 +189,10 @@ export const stickervid = {
     async run(ctx) {
         const { sock, msg, from, sender, args, prefix, reply, react } = ctx;
 
+        if (!webp) {
+            return reply(`❌ *SYSTEM ERROR*\n> ╰─➤ \`node-webpmux\` package is not installed.\n> ╰─➤ Hosting terminal mein likhein: \`npm install node-webpmux\``);
+        }
+
         const key = `${from}:${sender}`;
         const session = sessions.get(key);
         const arg = (args || []).join(' ').trim();
@@ -195,8 +209,8 @@ export const stickervid = {
             if (!media) {
                 return reply(
                     `🎬 *STICKER VID*\n\n` +
-                    `🎬 Reply to a *video* with \`.stickervid\` to make an audio sticker.\n` +
-                    `🖼️ Reply to an *image* with \`.stickervid\`, then reply to the bot with audio.\n` +
+                    `🎬 Reply to a *video* with \`.stickervid\`\n` +
+                    `🖼️ Reply to an *image* with \`.stickervid\`, then reply with audio.\n` +
                     `❌ Cancel: \`.stickervid cancel\``
                 );
             }
@@ -231,14 +245,12 @@ export const stickervid = {
                     return;
                 } catch (e) {
                     logger.warn(`[stickervid] Video has no audio. Sending normal sticker.`);
-                    // Fallback to normal video sticker
                     await ctx.send({ sticker: sticker });
                     await react('✅');
                     return;
                 }
             }
 
-            // For images: open session for audio
             clearSession(key);
             const timer = setTimeout(() => {
                 if (sessions.delete(key)) {
