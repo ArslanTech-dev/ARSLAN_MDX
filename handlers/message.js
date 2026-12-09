@@ -1,6 +1,12 @@
 /**
  * ═══════════════════════════════════════════════════════════════════
- * 🧩 MESSAGE.JS — ARSLAN MDX (Ultimate v9.0 — Agents + Ultra Status)
+ * 🧩 MESSAGE.JS — ARSLAN MDX (Ultimate v10.0 — Ultra Strong)
+ * ═══════════════════════════════════════════════════════════════════
+ * ✅ Exported Registry (Fixes Agent Crash)
+ * ✅ Ultra Status Saver (Reply / Like / React)
+ * ✅ Multi-Agent Support (Arslan MD & Saba MD)
+ * ✅ Ultra Strong Anti-Delete, Anti-Call & Antilink
+ * ✅ Mention Fix & ViewOnce Cache
  * ═══════════════════════════════════════════════════════════════════
  */
 
@@ -15,7 +21,6 @@ import { isPayloadBugged } from '../utils/antibugEngine.js';
 import { isSpamming } from '../utils/antispamEngine.js';
 import { handleAntiBadwords } from '../plugins/antibadwords.js';
 import { handleChatbotResponse } from '../plugins/chatbot.js'; 
-import { handleAgentMessage } from '../agents/agent.js'; // 🆕 Agent Import
 import {
   digits, isLidJid, getBotIdentity, isBotJid, participantIds, findParticipant,
   collectSenderIds, getGroupMeta, getCachedMeta, invalidateGroupMeta,
@@ -28,9 +33,11 @@ const PLUGIN_DIR = path.join(__dirname, '..', 'plugins');
 const AGENT_DIR = path.join(__dirname, '..', 'agents'); // 🆕 Agents Folder
 const MAX_MSG_AGE_SEC = 120; 
 
-// ─── REGISTRY ───
-const plugins = new Map();
-const aliases = new Map();
+// ═══════════════════════════════════════════════════════════════════
+// 🛠️ REGISTRY (Exported for Agents)
+// ═══════════════════════════════════════════════════════════════════
+export const plugins = new Map();
+export const aliases = new Map();
 const noPrefixPlugins = [];
 let loaded = false;
 
@@ -42,7 +49,7 @@ const handledCalls = new Set();
 const linkWarns = new Map();
 
 // ═══════════════════════════════════════════════════════════════════
-// 🛠️ SMALL HELPERS & MENTION FIX
+// 🛠️ SMALL HELPERS
 // ═══════════════════════════════════════════════════════════════════
 const toNum = (t) => (t && typeof t === 'object' && typeof t.toNumber === 'function' ? t.toNumber() : Number(t));
 const asPnJid = (v) => (v ? (String(v).includes('@') ? String(v) : `${digits(v)}@s.whatsapp.net`) : null);
@@ -61,7 +68,6 @@ function withMentions(from, content) {
   const have = Array.isArray(content.mentions) ? content.mentions : [];
   const haveDigits = new Set(have.map(digits));
   
-  // Text se numbers extract karo
   const regex = /@(\d{5,20})/g;
   let match;
   while ((match = regex.exec(t)) !== null) {
@@ -588,14 +594,21 @@ export async function handleMessage(sock, rawMsg, sessionNumber) {
     if (!text) return;
 
     if (!text.startsWith(prefix)) {
-        // 🆕 AGENT CHECK (Pehle Agent try karega)
-        try {
-            const agentCtx = buildCtx({ sock, msg, from, sender, senderPn, senderIds, group, owner, args: [], text, command: 'agent', prefix, sessionNumber, identity });
-            const agentHandled = await handleAgentMessage(agentCtx, text);
-            if (agentHandled) return;
-        } catch (err) { logger.warn(`[AGENT FAILED] ${err.message}`); }
+        const baseCtx = buildCtx({ sock, msg, from, sender, senderPn, senderIds, group, owner, args: [], text, command: 'agent', prefix, sessionNumber, identity });
 
-        // 🆕 CHATBOT CHECK (Agar Agent fail ho jaye)
+        // 🆕 1. Try Arslan Agent
+        try {
+            const { handleAgentMessage } = await import('../agents/arslan_agent.js');
+            if (await handleAgentMessage(baseCtx, text)) return;
+        } catch (err) { if (!err.message.includes('Cannot find module')) logger.warn(`[ARSLAN AGENT ERR] ${err.message}`); }
+
+        // 🆕 2. Try Saba Agent
+        try {
+            const { handleSabaAgentMessage } = await import('../agents/saba_agent.js');
+            if (await handleSabaAgentMessage(baseCtx, text)) return;
+        } catch (err) { if (!err.message.includes('Cannot find module')) logger.warn(`[SABA AGENT ERR] ${err.message}`); }
+
+        // 🆕 3. Fallback to Chatbot
         handleChatbotResponse(sock, msg, from, text, sessionNumber).catch((err) => logger.error(`[CHATBOT] Error: ${err.message}`));
         return; 
     }
