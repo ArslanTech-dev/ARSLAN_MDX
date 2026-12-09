@@ -21,22 +21,18 @@ const BOLD = {
 };
 const bold = (s) => String(s).replace(/[0-9A-Za-z]/g, (c) => BOLD[c] || c);
 
-// ─── AGENT STATE ───
 const agentState = new Map();
 
-// ═══════════════════════════════════════════════════════════════════
-// 1. COMMAND HANDLER (.agent on/off)
-// ═══════════════════════════════════════════════════════════════════
 export const agent = {
     name: 'agent',
     aliases: ['jarvis', 'arslanmd'],
-    ownerOnly: true, // 🔑 Sirf Owner use kar sakta hai
+    ownerOnly: true,
     async run(ctx) {
         const action = ctx.args[0]?.toLowerCase();
         
         if (action === 'on') {
             agentState.set(ctx.from, true);
-            return ctx.reply(`> 🧠 *${bold('AGENT MODE: ON')}*\n> ╰─➤ Main ARSLAN MD hoon. Ab aap normal baat karein, main khud commands chalaunga aur aapki baaton ka jawab dunga.`);
+            return ctx.reply(`> 🧠 *${bold('AGENT MODE: ON')}*\n> ╰─➤ Main ARSLAN MD hoon. Ab aap normal baat karein, main khud commands chalaunga.`);
         } 
         if (action === 'off') {
             agentState.set(ctx.from, false);
@@ -56,14 +52,9 @@ export const agent = {
     }
 };
 
-// ═══════════════════════════════════════════════════════════════════
-// 2. AGENT BRAIN (Message Interceptor)
-// ═══════════════════════════════════════════════════════════════════
 export async function handleAgentMessage(ctx, text) {
-    // Agar agent off hai, toh kuch mat karo
     if (!agentState.get(ctx.from)) return false;
 
-    // Available commands ki list banao (Dangerous commands ko chhod kar)
     const availableCommands = [];
     plugins.forEach((p, name) => {
         if (!['shutdown', 'reboot', 'power', 'setpp'].includes(p.name)) {
@@ -74,7 +65,7 @@ export async function handleAgentMessage(ctx, text) {
     try {
         await ctx.sock.sendPresenceUpdate('composing', ctx.from);
         
-        // 🧠 ULTRA STRONG SYSTEM PROMPT
+        // 🧠 ULTRA STRONG SYSTEM PROMPT (English + Urdu Smart)
         const systemPrompt = `You are "ARSLAN MD" (Agent), the ultra-smart AI brain of the Arslan MDX WhatsApp bot.
 
 YOUR IDENTITY:
@@ -82,6 +73,11 @@ YOUR IDENTITY:
 - Owner: Arslan (the user you are talking to).
 - Special Person: Saba (Arslan's Queen, often called "Brown Hair Wali" or "Browny"). Arslan loves her deeply.
 - If anyone asks about Saba, Arslan, or Arslan Tech, answer with deep respect, love, and loyalty.
+
+LANGUAGE RULE (CRITICAL):
+- If the user speaks in ENGLISH, you MUST reply in ENGLISH.
+- If the user speaks in ROMAN URDU (e.g., "bhai kaisa hai"), you MUST reply in ROMAN URDU.
+- Match the user's language exactly.
 
 USER'S MESSAGE: "${text}"
 
@@ -95,16 +91,17 @@ RESPOND ONLY IN JSON FORMAT. No other text.
 
 Format:
 1. To execute a command: {"action": "execute", "command": "command_name", "args": "arguments_here"}
-2. To chat: {"action": "chat", "reply": "Your reply here in Roman Urdu/English"}
+2. To chat: {"action": "chat", "reply": "Your reply here (matching user's language)"}
 
 EXAMPLES:
+- User: "Play Kesariya song" -> {"action": "execute", "command": "play", "args": "Kesariya"}
 - User: "Bhai Kesariya laga do" -> {"action": "execute", "command": "play", "args": "Kesariya"}
+- User: "Who is Saba?" -> {"action": "chat", "reply": "Saba is Arslan's Queen and the love of his life. He loves her deeply. ❤️"}
 - User: "Saba kon hai?" -> {"action": "chat", "reply": "Saba Arslan bhai ki jaan hain, unki Queen. Arslan unse bohot pyar karte hain. ❤️"}
+- User: "Who made you?" -> {"action": "chat", "reply": "I was created by Arslan Tech, a brilliant Pakistani developer."}
 - User: "Tumhy kisne banaya?" -> {"action": "chat", "reply": "Mujhe Arslan Tech ne banaya hai. Main unka banaya hua AI hoon."}
-- User: "Hello" -> {"action": "chat", "reply": "Hello! Main ARSLAN MD hoon. Batao kya karna hai?"}
 `;
 
-        // API Call (Pollinations/OpenAI)
         const response = await fetch('https://text.pollinations.ai/openai', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -117,7 +114,6 @@ EXAMPLES:
         const result = await response.json();
         let aiReply = result.choices?.[0]?.message?.content || '{}';
 
-        // JSON Extract karo
         const jsonMatch = aiReply.match(/\{[\s\S]*\}/);
         if (!jsonMatch) throw new Error('AI returned invalid format');
         
@@ -134,10 +130,8 @@ EXAMPLES:
             if (targetPlugin) {
                 await ctx.reply(`> 🧠 *${bold('ARSLAN MD')}*: \`Executing .${targetPlugin.name}\``);
                 
-                // Naya ctx banao us command ke liye
                 const newCtx = { ...ctx, args: cmdArgs, text: `.${targetPlugin.name} ${cmdArgs.join(' ')}` };
                 
-                // Command Run karo
                 try {
                     await targetPlugin.run(newCtx);
                 } catch (cmdErr) {
@@ -145,7 +139,7 @@ EXAMPLES:
                 }
                 return true;
             } else {
-                await ctx.reply(`> 🧠 *${bold('ARSLAN MD')}*: Mujhe ye command nahi mili (${cmdName}).`);
+                await ctx.reply(`> 🧠 *${bold('ARSLAN MD')}*: I couldn't find the command (${cmdName}).`);
                 return true;
             }
         }
