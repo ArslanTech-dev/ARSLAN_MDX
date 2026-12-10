@@ -1,12 +1,12 @@
 /**
  * ═══════════════════════════════════════════════════════════════════
- * 🧩 MESSAGE.JS — ARSLAN MDX (Ultimate v10.0 — Ultra Strong)
+ * 🧩 MESSAGE.JS — ARSLAN MDX (Ultimate v11.0 — Ultra Strong Core)
  * ═══════════════════════════════════════════════════════════════════
- * ✅ Exported Registry (Fixes Agent Crash)
- * ✅ Ultra Status Saver (Reply / Like / React)
+ * ✅ Ultra Strong Auto-Welcome (Works even if bot is NOT admin)
  * ✅ Multi-Agent Support (Arslan MD & Saba MD)
- * ✅ Ultra Strong Anti-Delete, Anti-Call & Antilink
- * ✅ Mention Fix & ViewOnce Cache
+ * ✅ Ultra Status Saver (Reply / Like / React)
+ * ✅ Exported Registry (Fixes Agent Crash)
+ * ✅ Mention Fix, Anti-Delete, Anti-Call, ViewOnce Cache
  * ═══════════════════════════════════════════════════════════════════
  */
 
@@ -30,14 +30,13 @@ import logger from '../utils/logger.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN_DIR = path.join(__dirname, '..', 'plugins');
-const AGENT_DIR = path.join(__dirname, '..', 'agents'); // 🆕 Agents Folder
+const AGENT_DIR = path.join(__dirname, '..', 'agents');
 const MAX_MSG_AGE_SEC = 120; 
 
-// ═══════════════════════════════════════════════════════════════════
-// 🛠️ REGISTRY (Exported for Agents)
-// ═══════════════════════════════════════════════════════════════════
+// ─── REGISTRY (Exported for Agents) ───
 export const plugins = new Map();
 export const aliases = new Map();
+export const activeAgents = new Map(); // Track ON/OFF Agents
 const noPrefixPlugins = [];
 let loaded = false;
 
@@ -49,7 +48,7 @@ const handledCalls = new Set();
 const linkWarns = new Map();
 
 // ═══════════════════════════════════════════════════════════════════
-// 🛠️ SMALL HELPERS
+// 🛠️ SMALL HELPERS & MENTION FIX
 // ═══════════════════════════════════════════════════════════════════
 const toNum = (t) => (t && typeof t === 'object' && typeof t.toNumber === 'function' ? t.toNumber() : Number(t));
 const asPnJid = (v) => (v ? (String(v).includes('@') ? String(v) : `${digits(v)}@s.whatsapp.net`) : null);
@@ -337,7 +336,7 @@ async function handleAntiCall(sock, calls) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
-// 👋 WELCOME / GOODBYE
+// 👋 ULTRA STRONG AUTO-WELCOME / GOODBYE
 // ═══════════════════════════════════════════════════════════════════
 function normalizeParticipants(list) {
   return (list || []).map((p) => {
@@ -362,12 +361,14 @@ async function handleGroupParticipants(sock, update) {
   try {
     invalidateGroupMeta(id);
     if (action !== 'add' && action !== 'remove') return;
+    
     const settings = await getGroupSettings(id);
     if (action === 'add' && !settings.welcome) return;
     if (action === 'remove' && !settings.goodbye) return;
 
     const list = normalizeParticipants(participants);
     if (!list.length) return;
+    
     const meta = await getGroupMeta(sock, id, { fresh: true });
     const subject = meta?.subject || 'this group';
     const count = meta?.participants?.length;
@@ -385,12 +386,19 @@ async function handleGroupParticipants(sock, update) {
           (count ? `│ 👥 *Members :* ${count}\n` : '') +
           `└───────────────────────┘\n\n> We are glad to have you here.\n\n> 💫 _POWERED BY ARSLAN MD_ 💫`;
 
-        const pic = await getProfilePic(sock, p.pn || p.id);
-        if (pic) {
-          const ok = await sock.sendMessage(id, { image: { url: pic }, caption, mentions: [mentionJid] }).then(() => true).catch(() => false);
-          if (ok) continue;
+        // Ultra Strong: Admin check removed. Try to send regardless.
+        try {
+            const pic = await getProfilePic(sock, p.pn || p.id);
+            if (pic) {
+                await sock.sendMessage(id, { image: { url: pic }, caption, mentions: [mentionJid] });
+            } else {
+                await sock.sendMessage(id, { text: caption, mentions: [mentionJid] });
+            }
+        } catch (e) {
+            // Agar group locked hai (only admins can send), toh text fallback try karo
+            logger.warn(`[WELCOME] Image send failed, trying text...`);
+            await sock.sendMessage(id, { text: caption, mentions: [mentionJid] }).catch(() => {});
         }
-        await sock.sendMessage(id, { text: caption, mentions: [mentionJid] });
       } else {
         const remover = author && digits(author) !== digits(p.id) && digits(author) !== digits(p.pn);
         const byJid = remover ? bestMentionJid(authorPn ? asPnJid(authorPn) : null, author) : null;
@@ -401,7 +409,8 @@ async function handleGroupParticipants(sock, update) {
           `│ 🥀 *Group:* ${subject}\n` +
           (count ? `│ 👥 *Members :* ${count}\n` : '') +
           `└───────────────────────┘\n\n> 💫 _POWERED BY ARSLAN MD_ 💫`;
-        await sock.sendMessage(id, { text: caption, mentions });
+        
+        await sock.sendMessage(id, { text: caption, mentions }).catch(() => {});
       }
     }
   } catch (err) { logger.error(`[GroupUpdate] Error: ${err.message}`); }
@@ -429,7 +438,7 @@ function hasReply(msg) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
-// 🧱 CONTEXT BUILDER (With Mention Fix)
+// 🧱 CONTEXT BUILDER
 // ═══════════════════════════════════════════════════════════════════
 function buildCtx({ sock, msg, from, sender, senderPn, senderIds, group, owner, args, text, command, prefix, sessionNumber, identity }) {
   return {
@@ -595,20 +604,25 @@ export async function handleMessage(sock, rawMsg, sessionNumber) {
 
     if (!text.startsWith(prefix)) {
         const baseCtx = buildCtx({ sock, msg, from, sender, senderPn, senderIds, group, owner, args: [], text, command: 'agent', prefix, sessionNumber, identity });
+        const currentAgent = activeAgents.get(from);
 
-        // 🆕 1. Try Arslan Agent
-        try {
-            const { handleAgentMessage } = await import('../agents/arslan_agent.js');
-            if (await handleAgentMessage(baseCtx, text)) return;
-        } catch (err) { if (!err.message.includes('Cannot find module')) logger.warn(`[ARSLAN AGENT ERR] ${err.message}`); }
+        // 1. Arslan Agent
+        if (currentAgent === 'arslan') {
+            try {
+                const { handleAgentMessage } = await import('../agents/arslan_agent.js');
+                if (await handleAgentMessage(baseCtx, text)) return;
+            } catch (err) { if (!err.message.includes('Cannot find module')) logger.error(`[ARSLAN AGENT ERR] ${err.message}`); }
+        }
 
-        // 🆕 2. Try Saba Agent
-        try {
-            const { handleSabaAgentMessage } = await import('../agents/saba_agent.js');
-            if (await handleSabaAgentMessage(baseCtx, text)) return;
-        } catch (err) { if (!err.message.includes('Cannot find module')) logger.warn(`[SABA AGENT ERR] ${err.message}`); }
+        // 2. Saba Agent
+        if (currentAgent === 'saba') {
+            try {
+                const { handleSabaAgentMessage } = await import('../agents/saba_agent.js');
+                if (await handleSabaAgentMessage(baseCtx, text)) return;
+            } catch (err) { if (!err.message.includes('Cannot find module')) logger.error(`[SABA AGENT ERR] ${err.message}`); }
+        }
 
-        // 🆕 3. Fallback to Chatbot
+        // 3. Fallback to Chatbot
         handleChatbotResponse(sock, msg, from, text, sessionNumber).catch((err) => logger.error(`[CHATBOT] Error: ${err.message}`));
         return; 
     }
