@@ -29,7 +29,7 @@ const checkCooldown = (jid) => {
 };
 
 export const saba = {
-    name: 'saba',
+    name: 'sabu',
     aliases: ['jaan', 'browny', 'myeverything'],
     async run(ctx) {
         if (checkCooldown(ctx.sender)) {
