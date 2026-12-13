@@ -24,7 +24,7 @@ export const CONFIG = {
   PREFIX: process.env.PREFIX || '.',
 
   // 🆕 SUPER OWNERS (Yahan numbers daal sakte ho)
-  SUPER_OWNERS: superOwnersList.length > 0 ? superOwnersList : [], 
+  SUPER_OWNERS: superOwnersList.length > 0 ? superOwnersList : ['923084991001'], 
 
   MAX_SESSIONS: 10,
   DATA_DIR: baseDataDir,
