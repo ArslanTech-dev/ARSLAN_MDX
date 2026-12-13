@@ -1,6 +1,6 @@
 import { CONFIG } from '../config.js';
 
-// Clean JID (Remove device suffix)
+// Clean JID
 export const cleanJid = (jid) => {
     if (!jid) return '';
     return jid.split(':')[0].split('@')[0];
@@ -9,7 +9,7 @@ export const cleanJid = (jid) => {
 // Check if Group
 export const isGroup = (jid) => jid?.endsWith('@g.us');
 
-// 🆕 Updated isOwner (Supports Main Owner + Super Owners)
+// Check if Owner / Super Owner
 export function isOwner(jid) {
     if (!jid) return false;
     const number = String(jid).split('@')[0].split(':')[0].replace(/\D/g, '');
@@ -29,10 +29,7 @@ export const getSender = (msg) => {
 export const extractText = (msg) => {
     if (!msg?.message) return '';
     const m = msg.message;
-    
-    // Unwrap ephemeral/viewonce
     let inner = m.ephemeralMessage?.message || m.viewOnceMessage?.message || m.viewOnceMessageV2?.message || m;
-    
     return (
         inner.conversation ||
         inner.extendedTextMessage?.text ||
@@ -47,4 +44,13 @@ export const extractText = (msg) => {
 export const nowTime = () => {
     const d = new Date();
     return d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+};
+
+// 🆕 FIX: Format Uptime (Missing Export)
+export const formatUptime = (ms) => {
+    const d = Math.floor(ms / 86400000);
+    const h = Math.floor((ms % 86400000) / 3600000);
+    const m = Math.floor((ms % 3600000) / 60000);
+    const s = Math.floor((ms % 60000) / 1000);
+    return `${d}d ${h}h ${m}m ${s}s`;
 };
