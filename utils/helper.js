@@ -1,55 +1,50 @@
-/**
- * ═══════════════════════════════════════════════════════════════════
- * 🧰 HELPER.JS — Core Utilities & Formatting
- * ═══════════════════════════════════════════════════════════════════
- */
+import { CONFIG } from '../config.js';
 
-import { CONFIG } from '../config.js'; // 👈 Import CONFIG
+// Clean JID (Remove device suffix)
+export const cleanJid = (jid) => {
+    if (!jid) return '';
+    return jid.split(':')[0].split('@')[0];
+};
 
-export function cleanJid(jid) {
-  if (!jid) return '';
-  return jid.split('@')[0].split(':')[0].replace(/\D/g, '');
-}
+// Check if Group
+export const isGroup = (jid) => jid?.endsWith('@g.us');
 
-export function toUserJid(number) {
-  return `${String(number).replace(/\D/g, '')}@s.whatsapp.net`;
-}
-
-export function formatUptime(ms) {
-  const s = Math.floor(ms / 1000);
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const sec = s % 60;
-  return `${h}h ${m}m ${sec}s`;
-}
-
-export function extractText(msg) {
-  const m = msg.message;
-  if (!m) return '';
-  return (
-    m.conversation ||
-    m.extendedTextMessage?.text ||
-    m.imageMessage?.caption ||
-    m.videoMessage?.caption ||
-    m.buttonsResponseMessage?.selectedButtonId ||
-    m.listResponseMessage?.singleSelectReply?.selectedRowId ||
-    ''
-  ).trim();
-}
-
-export function isGroup(jid) {
-  return jid ? jid.endsWith('@g.us') : false;
-}
-
-// 🚀 Yahan OWNER_NUMBER CONFIG se aa raha hai
+// 🆕 Updated isOwner (Supports Main Owner + Super Owners)
 export function isOwner(jid) {
-  return cleanJid(jid) === CONFIG.OWNER_NUMBER;
+    if (!jid) return false;
+    const number = String(jid).split('@')[0].split(':')[0].replace(/\D/g, '');
+    
+    const mainOwner = String(CONFIG.OWNER_NUMBER || '').replace(/\D/g, '');
+    const superOwners = (CONFIG.SUPER_OWNERS || []).map(n => String(n).replace(/\D/g, ''));
+
+    return number === mainOwner || superOwners.includes(number);
 }
 
-export function getSender(msg) {
-  return msg.key.participant || msg.key.remoteJid;
-}
+// Get Sender JID
+export const getSender = (msg) => {
+    return msg.key.participant || msg.key.remoteJid;
+};
 
-export function nowTime() {
-  return new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
-}
+// Extract Text from Message
+export const extractText = (msg) => {
+    if (!msg?.message) return '';
+    const m = msg.message;
+    
+    // Unwrap ephemeral/viewonce
+    let inner = m.ephemeralMessage?.message || m.viewOnceMessage?.message || m.viewOnceMessageV2?.message || m;
+    
+    return (
+        inner.conversation ||
+        inner.extendedTextMessage?.text ||
+        inner.imageMessage?.caption ||
+        inner.videoMessage?.caption ||
+        inner.documentMessage?.caption ||
+        ''
+    );
+};
+
+// Format Time
+export const nowTime = () => {
+    const d = new Date();
+    return d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+};
