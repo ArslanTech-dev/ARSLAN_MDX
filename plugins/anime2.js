@@ -1,91 +1,84 @@
 /**
- * ═══════════════════════════════════════════════════════════════════
- * 📦 ANIME2.js — ARSLAN MDX Anime Action Commands (v3 — fixed)
- * Commands (8): kiss, hug, slap, pat, cuddle, blush, smile, wave
- * Tip: kisi ko @mention karo ya uske message ko reply karke cmd likho.
- * ═══════════════════════════════════════════════════════════════════
+ * 🌸 ANIME2.JS — ARSLAN MDX · Anime Reaction GIFs
  */
 
-import { normalizeMessageContent } from 'redxbailays-v1';
-import { getAnimeVideoBuffer } from '../lib/animeReaction.js';
+import axios from 'axios';
+import { Readable, PassThrough } from 'stream';
+import ffmpeg from 'fluent-ffmpeg';
+import ffmpegPath from '@ffmpeg-installer/ffmpeg';
 import logger from '../utils/logger.js';
 
-// 🚀 Safe react (message expired etc. pe crash na kare)
-const safeReact = async (ctx, emoji) => {
-  try {
-    await ctx.react(emoji);
-  } catch {
-    // ignore
-  }
+ffmpeg.setFfmpegPath(ffmpegPath.path);
+
+// Convert GIF to MP4
+const convertToMp4 = (gifBuffer) => {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    const input = Readable.from(gifBuffer);
+    const output = new PassThrough();
+
+    output.on('data', (chunk) => chunks.push(chunk));
+    output.on('end', () => resolve(Buffer.concat(chunks)));
+    output.on('error', (err) => reject(err));
+
+    ffmpeg(input)
+      .inputFormat('gif')
+      .outputFormat('mp4')
+      .videoCodec('libx264')
+      .outputOptions(['-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-movflags', 'faststart', '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2', '-an'])
+      .on('error', (err) => reject(err))
+      .pipe(output, { end: true });
+  });
 };
 
-// 🚀 Target user: pehle @mention, warna reply kiye gaye message ka sender
-// (NOTE: bot ctx mein message `ctx.msg.message` hai, `ctx.message` nahi)
-const getMentioned = (ctx) => {
-  try {
-    const content = normalizeMessageContent(ctx.msg?.message) || ctx.msg?.message || {};
-    const info = Object.values(content).find((v) => v && typeof v === 'object' && v.contextInfo)?.contextInfo;
-    if (!info) return null;
-    const mentioned = info.mentionedJid?.[0];
-    if (mentioned) return mentioned;
-    if (info.quotedMessage && info.participant) return info.participant;
+async function fetchReactionGif(type) {
+    const apis = [
+        async () => (await axios.get(`https://api.waifu.pics/sfw/${type}`, { timeout: 8000 })).data?.url,
+        async () => (await axios.get(`https://nekos.best/api/v2/${type}`, { timeout: 8000 })).data?.results?.[0]?.url
+    ];
+    for (const api of apis) {
+        try { const url = await api(); if (url) return url; } catch (e) {}
+    }
     return null;
-  } catch {
-    return null;
-  }
-};
+}
 
-// 🚀 Helper to create a command dynamically
-const createActionCommand = (name, apiType, emoji, aliases = []) => {
+const createActionCommand = (name, apiType, emoji) => {
   return {
-    name,
-    aliases,
+    name: name,
+    aliases: [],
     async run(ctx) {
-      await safeReact(ctx, emoji);
-
+      try { await ctx.react(emoji); } catch {}
       try {
-        const videoBuffer = await getAnimeVideoBuffer(apiType);
+        const gifUrl = await fetchReactionGif(apiType);
+        if (!gifUrl) throw new Error('All APIs failed.');
+        
+        const response = await axios.get(gifUrl, { responseType: 'arraybuffer', timeout: 15000 });
+        const gifBuffer = Buffer.from(response.data);
+        const mp4Buffer = await convertToMp4(gifBuffer);
 
-        if (!videoBuffer || videoBuffer.length < 1000) {
-          throw new Error('Empty video buffer');
-        }
-
-        const mentioned = getMentioned(ctx);
-        const target = mentioned ? `\n> @${mentioned.split('@')[0].split(':')[0]}` : '';
-
-        const caption =
-          `> ${emoji} *${name.toUpperCase()}*${target}\n\n> © Powered By ARSLAN-MD🖤`;
+        const caption = `> ${emoji} *${name.toUpperCase()}*\n\n> © POWERED BY ARSLAN MD`;
 
         await ctx.send({
-          video: videoBuffer,
+          video: mp4Buffer,
           mimetype: 'video/mp4',
           gifPlayback: true,
-          caption,
-          mentions: mentioned ? [mentioned] : [],
+          caption: caption
         });
-
-        await safeReact(ctx, '✅');
+        try { await ctx.react('✅'); } catch {}
       } catch (err) {
-        logger.error(`[ANIME] ${name} command failed: ${err.message}`);
-        await safeReact(ctx, '❌');
-        try {
-          await ctx.reply(`> ❌ *Failed to fetch ${name} GIF.*`);
-        } catch {
-          // ignore reply failures
-        }
+        logger.error(`[ANIME] ${name} failed: ${err.message}`);
+        try { await ctx.react('❌'); } catch {}
+        await ctx.reply(`> ❌ *Failed to fetch ${name} GIF.*`);
       }
-    },
+    }
   };
 };
 
-// ═══════════════════════════════════════════════════════════════════
-// EXPORT ALL COMMANDS
-// ═══════════════════════════════════════════════════════════════════
-export const kiss   = createActionCommand('kiss',   'kiss',   '💋');
-export const hug    = createActionCommand('hug',    'hug',    '🤗');
-export const slap   = createActionCommand('slap',   'slap',   '🖐️', ['thappad']);
-export const pat    = createActionCommand('pat',    'pat',    '🫳');
+export const kiss = createActionCommand('kiss', 'kiss', '💋');
+export const hug = createActionCommand('hug', 'hug', '🤗');
+export const slap = createActionCommand('slap', 'slap', '🖐️');
+export const pat = createActionCommand('pat', 'pat', '🫳');
 export const cuddle = createActionCommand('cuddle', 'cuddle', '🫂');
-export const blush  = createActionCommand('blush',  'blush',  '😊');
-export const smile  = createActionCommand('smile',  'smile',  '😁');
-export const wave   = createActionCommand('wave',   'wave',   '👋');
+export const blush = createActionCommand('blush', 'blush', '😊');
+export const smile = createActionCommand('smile', 'smile', '😁');
+export const wave = createActionCommand('wave', 'wave', '👋');
