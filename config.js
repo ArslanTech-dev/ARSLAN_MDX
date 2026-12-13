@@ -23,8 +23,14 @@ export const CONFIG = {
   OWNER_NUMBER: process.env.OWNER_NUMBER || '923037314690',
   PREFIX: process.env.PREFIX || '.',
 
-  // 🆕 SUPER OWNERS (Yahan numbers daal sakte ho)
-  SUPER_OWNERS: superOwnersList.length > 0 ? superOwnersList : ['923084991001'], 
+  // 🆕 SUPER OWNERS
+  SUPER_OWNERS: superOwnersList.length > 0 ? superOwnersList : [], 
+
+  // 🆕 BOT-HOSTING API (Restart System ke liye)
+  HOSTING_API: {
+    API_KEY: process.env.BOT_HOSTING_API_KEY || '',
+    DEPLOYMENT_ID: process.env.BOT_HOSTING_DEPLOYMENT_ID || ''
+  },
 
   MAX_SESSIONS: 10,
   DATA_DIR: baseDataDir,
