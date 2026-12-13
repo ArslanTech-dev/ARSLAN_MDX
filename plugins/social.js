@@ -4,7 +4,7 @@
  * ╠══════════════════════════════════════════════════════════════════╣
  * ║  Commands: instagram (ig), facebook (fb)                         ║
  * ║  API: Dave Tech APIs (No Watermark)                              ║
- * ║  Features: Audio Fixed (Buffer Download), Premium Caption        ║
+ * ║  Features: Audio Fixed (Buffer), Ultra Premium Box Caption       ║
  * ╚══════════════════════════════════════════════════════════════════╝
  */
 
@@ -13,6 +13,9 @@ import logger from '../utils/logger.js';
 
 const DAVE_API = 'https://obitotechapis.devs.surf/downloader';
 
+// ═══════════════════════════════════════════════════════════════════
+// 🔤 BOLD SERIF FONT (Full A-Z & 0-9)
+// ═══════════════════════════════════════════════════════════════════
 const BOLD = {
   '0':'𝟎','1':'𝟏','2':'𝟐','3':'𝟑','4':'𝟒','5':'𝟓','6':'𝟔','7':'𝟕','8':'𝟖','9':'𝟗',
   'A':'𝐀','B':'𝐁','C':'𝐂','D':'𝐃','E':'𝐄','F':'𝐅','G':'𝐆','H':'𝐇','I':'𝐈','J':'𝐉',
@@ -41,7 +44,7 @@ async function fetchDaveApi(url, platform) {
         let author = platform === 'Instagram' ? 'Instagram User' : 'Facebook User';
         let title = platform === 'Instagram' ? 'Instagram Reel' : 'Facebook Video';
 
-        // Dave Tech API response parsing (handles arrays & objects)
+        // Dave Tech API response parsing
         if (data.result) {
             if (typeof data.result === 'string') {
                 mediaUrl = data.result;
@@ -70,7 +73,7 @@ async function fetchDaveApi(url, platform) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
-// 🚀 MAIN DOWNLOAD LOGIC (With Audio Fix)
+// 🚀 MAIN DOWNLOAD LOGIC
 // ═══════════════════════════════════════════════════════════════════
 async function downloadSocialMedia(ctx, url, platform) {
     let waitMsg;
@@ -85,16 +88,23 @@ async function downloadSocialMedia(ctx, url, platform) {
 
         if (waitMsg) await ctx.sock.sendMessage(ctx.from, { delete: waitMsg.key }).catch(() => {});
 
-        // 2. 🎨 PREMIUM CAPTION
+        // 🎨 2. ULTRA PREMIUM BOX DESIGN (Same as .play)
+        const platformIcon = platform === 'Instagram' ? '📸' : '📘';
         const caption = 
-            `┌─❍「 ${platform === 'Instagram' ? '📸' : '📘'} *${bold(platform.toUpperCase())}* 」❍─┐\n` +
-            `│ 👤 *Author :* ${mediaData.author}\n` +
-            `│ 📝 *Title  :* ${mediaData.title.substring(0, 30)}...\n` +
-            `│ 🎧 *Audio  :* ✅ Included\n` +
-            `└───────────────────────┘\n\n` +
-            `> 💫 _POWERED BY ARSLAN MD_ 💫`;
+`*╭─❍══ ⃟ ⃟ ⃟   𝙰𝚁𝚂𝙻𝙰𝙽 𝙼𝙳𝚇   ⃟ ⃟ ⃟══⊷❍*
+┇◆╭┉┉┉┉┉┉┉┉┉┉━┈⊷
+┇◆┋${platformIcon} *${bold(platform.toUpperCase() + ' DOWNLOADER')}*
+┇◆┋
+┇◆┋🎵 *Title:* ${mediaData.title.substring(0, 35)}
+┇◆┋👤 *Author:* ${mediaData.author}
+┇◆┋🎧 *Audio:* ✅ Included
+┇◆┋📥 *Status:* Downloaded
+┇◆╰┉┉┉┉┉┉┉┉┉┉┉┉┉━┈⊷
+╰═══════════════════⍟
 
-        // 3. 🚀 BUFFER DOWNLOAD (Yeh Audio Fix Hai)
+> © ᴘᴏᴡᴇʀᴇᴅ ʙʏ 𝙰𝚁𝚂𝙻𝙰𝙽 𝙼𝙳𝚇`;
+
+        // 3. 🚀 BUFFER DOWNLOAD (Audio Fix)
         try {
             const videoRes = await axios.get(mediaData.url, { 
                 responseType: 'arraybuffer', 
@@ -109,7 +119,7 @@ async function downloadSocialMedia(ctx, url, platform) {
                 caption: caption
             });
         } catch (bufferErr) {
-            // Agar Buffer fail ho (bohot bari file), toh direct URL try karo
+            // Fallback to URL if buffer fails
             await ctx.send({
                 video: { url: mediaData.url },
                 mimetype: 'video/mp4',
