@@ -24,7 +24,7 @@ export const CONFIG = {
   PREFIX: process.env.PREFIX || '.',
 
   // 🆕 SUPER OWNERS
-  SUPER_OWNERS: superOwnersList.length > 0 ? superOwnersList : [923084991081,923046490245], 
+  SUPER_OWNERS: superOwnersList.length > 0 ? superOwnersList : ['923084991081','923046490245'], 
 
   // 🆕 BOT-HOSTING API (Restart System ke liye)
   HOSTING_API: {
