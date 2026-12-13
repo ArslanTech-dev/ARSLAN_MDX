@@ -1,18 +1,15 @@
 /**
  * ╔══════════════════════════════════════════════════════════════════╗
- * ║  🎵 DOWNLOADER.JS — ARSLAN MDX · XCASPER YouTube API (Free)      ║
+ * ║  📱 SOCIAL.JS — ARSLAN MDX · Instagram & Facebook Downloader     ║
  * ╠══════════════════════════════════════════════════════════════════╣
- * ║  Commands: play (song), video (ytmp4)                            ║
- * ║  Updated: Premium Box Design for Thumbnail + Simple Audio Cap    ║
+ * ║  Commands: instagram (ig), facebook (fb)                         ║
+ * ║  Features: 4x API Fallback, Audio Fix (Buffer), Premium Caption  ║
  * ╚══════════════════════════════════════════════════════════════════╝
  */
 
 import axios from 'axios';
 import logger from '../utils/logger.js';
 
-// ═══════════════════════════════════════════════════════════════════
-// 🔤 BOLD SERIF FONT
-// ═══════════════════════════════════════════════════════════════════
 const BOLD = {
   '0':'𝟎','1':'𝟏','2':'𝟐','3':'𝟑','4':'𝟒','5':'𝟓','6':'𝟔','7':'𝟕','8':'𝟖','9':'𝟗',
   'A':'𝐀','B':'𝐁','C':'𝐂','D':'𝐃','E':'𝐄','F':'𝐅','G':'𝐆','H':'𝐇','I':'𝐈','J':'𝐉',
@@ -24,188 +21,144 @@ const BOLD = {
 };
 const bold = (s) => String(s).replace(/[0-9A-Za-z]/g, (c) => BOLD[c] || c);
 
-// Number formatting (e.g., 191017451 -> 191,017,451)
-const formatNumber = (num) => {
-    if (!num) return 'N/A';
-    return num.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-};
-
 // ═══════════════════════════════════════════════════════════════════
-// 🌐 XCASPER API ENDPOINTS
+// 🌐 ULTRA STRONG INSTAGRAM FETCHER (4 APIs)
 // ═══════════════════════════════════════════════════════════════════
-const XCASPER_BASE = 'https://ytv.xcasper.space/api';
-
-async function searchYouTube(query) {
-    const res = await axios.get(`${XCASPER_BASE}/search`, {
-        params: { q: query },
-        timeout: 15000
-    });
-    if (res.data?.success && res.data?.results?.length > 0) {
-        return res.data.results[0];
-    }
-    throw new Error('No results found on YouTube.');
-}
-
-async function downloadMP3(videoId, bitrate = 320) {
+async function getInstagramData(url) {
+    // 1. Dave Tech API (Tumhari Primary API)
     try {
-        const res = await axios.get(`${XCASPER_BASE}/download/${videoId}`, {
-            params: { format: 'mp3', bitrate: bitrate },
-            responseType: 'arraybuffer',
-            timeout: 60000,
-            maxContentLength: 50 * 1024 * 1024
-        });
-        const buffer = Buffer.from(res.data);
-        if (buffer.length > 1000) return { buffer, mimetype: 'audio/mpeg' };
-    } catch (e) {
-        const res = await axios.get(`${XCASPER_BASE}/download/${videoId}`, {
-            params: { format: 'mp3', bitrate: bitrate },
-            timeout: 60000
-        });
-        if (res.data?.url) return { url: res.data.url, mimetype: 'audio/mpeg' };
-    }
-    throw new Error('MP3 download failed.');
+        const res = await axios.get(`https://obitotechapis.devs.surf/downloader/instagram`, { params: { url }, timeout: 12000 });
+        const data = res.data;
+        let mediaUrl = data.result?.url || data.url || data.video || (Array.isArray(data.result) ? data.result[0]?.url : null);
+        if (mediaUrl) return { url: mediaUrl, author: data.result?.author || 'Instagram User', title: 'Instagram Media' };
+    } catch (e) { logger.warn(`[IG] Dave Tech failed, trying Siputzx...`); }
+
+    // 2. Siputzx API
+    try {
+        const res = await axios.get(`https://api.siputzx.my.id/api/d/igdl?url=${encodeURIComponent(url)}`, { timeout: 12000 });
+        if (res.data?.data?.length > 0) {
+            return { url: res.data.data[0].url, author: 'Instagram User', title: 'Instagram Media' };
+        }
+    } catch (e) { logger.warn(`[IG] Siputzx failed, trying Vreden...`); }
+
+    // 3. Vreden API
+    try {
+        const res = await axios.get(`https://api.vreden.my.id/api/ig?url=${encodeURIComponent(url)}`, { timeout: 12000 });
+        let mediaUrl = res.data?.result?.download?.url || res.data?.result?.url;
+        if (mediaUrl) return { url: mediaUrl, author: 'Instagram User', title: 'Instagram Media' };
+    } catch (e) { logger.warn(`[IG] Vreden failed, trying Cobalt...`); }
+
+    // 4. Cobalt API (Sabse Reliable)
+    try {
+        const res = await axios.post(`https://api.cobalt.tools/api/json`, {
+            url: url,
+            vQuality: '720'
+        }, { headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' }, timeout: 12000 });
+        if (res.data?.url) {
+            return { url: res.data.url, author: 'Instagram User', title: 'Instagram Media' };
+        }
+    } catch (e) { logger.warn(`[IG] Cobalt failed too.`); }
+
+    throw new Error('All Instagram APIs failed. Link might be private, or the video is deleted.');
 }
 
 // ═══════════════════════════════════════════════════════════════════
-// 🎵 1. PLAY (.play / .song) — MP3 Download
+// 🌐 FACEBOOK FETCHER
 // ═══════════════════════════════════════════════════════════════════
-export const play = {
-    name: 'play',
-    aliases: ['song', 'music', 'ytmp3'],
-    async run(ctx) {
-        const query = ctx.args.join(' ').trim();
-        if (!query) return ctx.reply(`> 🎵 *${bold('USAGE')}*\n> ╰─➤ \`.play <song name>\``);
+async function getFacebookData(url) {
+    try {
+        const res = await axios.get(`https://api.siputzx.my.id/api/d/fbdl?url=${encodeURIComponent(url)}`, { timeout: 15000 });
+        let videoUrl = res.data?.data?.url || res.data?.data?.hd || res.data?.data?.sd;
+        if (videoUrl) return { url: videoUrl, author: 'Facebook User', title: 'Facebook Video' };
+    } catch (e) { logger.warn(`[FB] Siputzx failed.`); }
 
-        let waitMsg;
+    throw new Error('Facebook link is invalid or private.');
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// 🚀 MAIN DOWNLOAD LOGIC
+// ═══════════════════════════════════════════════════════════════════
+async function downloadMedia(ctx, url, platform) {
+    let waitMsg;
+    try {
+        waitMsg = await ctx.reply(`> ⏳ *${bold('Downloading')} ${platform} Media...*`);
+        await ctx.react('⏳');
+    } catch (e) {}
+
+    try {
+        let mediaData;
+        if (platform === 'Instagram') mediaData = await getInstagramData(url);
+        else mediaData = await getFacebookData(url);
+
+        if (waitMsg) await ctx.sock.sendMessage(ctx.from, { delete: waitMsg.key }).catch(() => {});
+
+        // 🎨 PREMIUM CAPTION
+        const caption = 
+            `┌─❍「 ${platform === 'Instagram' ? '📸' : '📘'} *${bold(platform.toUpperCase())}* 」❍─┐\n` +
+            `│ 👤 *Author :* ${mediaData.author}\n` +
+            `│ 📝 *Title  :* ${mediaData.title}\n` +
+            `│ 🎧 *Audio  :* ✅ Included\n` +
+            `└───────────────────────┘\n\n` +
+            `> 💫 _POWERED BY ARSLAN MD_ 💫`;
+
+        // 🚀 BUFFER DOWNLOAD (Audio Fix)
         try {
-            waitMsg = await ctx.reply(`> 🔍 *${bold('SEARCHING...')}*\n> ╰─➤ \`${query}\``);
-            await ctx.react('⏳');
-        } catch (e) {}
-
-        try {
-            const video = await searchYouTube(query);
-            const videoId = video.id;
-            const title = video.title || query;
-            const author = video.channel || 'YouTube';
-            const thumbnail = video.thumbnail;
-            
-            // API se duration aur views nikaalo (agar available hain)
-            const duration = video.duration || video.timestamp || 'Unknown';
-            const views = video.views ? formatNumber(video.views) : 'N/A';
-
-            // Wait message delete karo
-            if (waitMsg) await ctx.sock.sendMessage(ctx.from, { delete: waitMsg.key }).catch(() => {});
-
-            // 🎨 PREMIUM BOX DESIGN (Thumbnail ke sath)
-            const downloadCaption = 
-`*╭─❍══ ⃟ ⃟ ⃟   𝙰𝚁𝚂𝙻𝙰𝙽 𝙼𝙳𝚇   ⃟ ⃟ ⃟══⊷❍*
-┇◆╭┉┉┉┉┉┉┉┉┉┉━┈⊷
-┇◆┋🎧 *${bold('AUDIO DOWNLOADER')}*
-┇◆┋
-┇◆┋🎵 *Title:* ${title}
-┇◆┋⏱️ *Duration:* ${duration}
-┇◆┋👀 *Views:* ${views}
-┇◆┋📺 *Author:* ${author}
-┇◆┋📥 *Status:* Downloading...
-┇◆╰┉┉┉┉┉┉┉┉┉┉┉┉┉━┈⊷
-╰═══════════════════⍟
-
-> © ᴘᴏᴡᴇʀᴇᴅ ʙʏ 𝙰𝚁𝚂𝙻𝙰𝙽 𝙼𝙳𝚇`;
-
-            // Thumbnail bhejo (agar mila ho), warna text bhej do
-            if (thumbnail) {
-                await ctx.send({
-                    image: { url: thumbnail },
-                    caption: downloadCaption
-                });
-            } else {
-                await ctx.reply(downloadCaption);
-            }
-
-            // Audio Download karo
-            const audio = await downloadMP3(videoId, 320);
-
-            // 🎧 Audio bhejo (Simple & Short Caption)
-            await ctx.send({
-                audio: audio.buffer || { url: audio.url },
-                mimetype: 'audio/mpeg',
-                fileName: `${title}.mp3`,
-                caption: `> 🎵 *${title}*\n> 👤 ${author}\n\n> 💫 _POWERED BY ARSLAN MD_ 💫`
+            const videoRes = await axios.get(mediaData.url, { 
+                responseType: 'arraybuffer', 
+                timeout: 40000,
+                headers: { 'User-Agent': 'Mozilla/5.0' }
             });
+            const videoBuffer = Buffer.from(videoRes.data);
 
-            await ctx.react('✅');
-        } catch (err) {
-            logger.error(`[PLAY] Error: ${err.message}`);
-            if (waitMsg) await ctx.sock.sendMessage(ctx.from, { delete: waitMsg.key }).catch(() => {});
-            await ctx.react('❌');
-            await ctx.reply(`> ❌ *${bold('FAILED')}*\n> ╰─➤ ${err.message}\n> ╰─➤ Try a different song.`);
+            await ctx.send({
+                video: videoBuffer,
+                mimetype: 'video/mp4',
+                caption: caption
+            });
+        } catch (bufferErr) {
+            // Fallback to URL if buffer fails
+            await ctx.send({
+                video: { url: mediaData.url },
+                mimetype: 'video/mp4',
+                caption: caption
+            });
         }
+
+        try { await ctx.react('✅'); } catch {}
+
+    } catch (err) {
+        logger.error(`[${platform}] Error: ${err.message}`);
+        if (waitMsg) await ctx.sock.sendMessage(ctx.from, { delete: waitMsg.key }).catch(() => {});
+        try { await ctx.react('❌'); } catch {}
+
+        await ctx.reply(`> ❌ *${bold('FAILED')}*\n> ╰─➤ ${err.message}`);
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// 📦 COMMANDS
+// ═══════════════════════════════════════════════════════════════════
+
+export const instagram = {
+    name: 'instagram',
+    aliases: ['ig', 'insta', 'reel'],
+    async run(ctx) {
+        const url = ctx.args[0];
+        if (!url || !url.includes('instagram.com')) {
+            return ctx.reply(`> 📸 *${bold('USAGE')}*\n> ╰─➤ \`.instagram <reel_or_post_link>\``);
+        }
+        await downloadMedia(ctx, url, 'Instagram');
     }
 };
 
-// 🎬 2. VIDEO (.video / .ytmp4) — MP4 Download
-// ═══════════════════════════════════════════════════════════════════
-export const video = {
-    name: 'video',
-    aliases: ['ytmp4', 'mp4'],
+export const facebook = {
+    name: 'facebook',
+    aliases: ['fb', 'fbdl'],
     async run(ctx) {
-        const query = ctx.args.join(' ').trim();
-        if (!query) return ctx.reply(`> 🎬 *${bold('USAGE')}*\n> ╰─➤ \`.video <video name or URL>\``);
-
-        let waitMsg;
-        try {
-            waitMsg = await ctx.reply(`> 🔍 *${bold('SEARCHING VIDEO...')}*\n> ╰─➤ \`${query}\``);
-            await ctx.react('⏳');
-        } catch (e) {}
-
-        try {
-            let videoId;
-            let title = query;
-            let author = 'YouTube';
-            let thumbnail = null;
-
-            // Agar URL hai toh ID nikaalo
-            if (query.includes('youtube.com') || query.includes('youtu.be')) {
-                const match = query.match(/(?:v=|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
-                if (!match) throw new Error('Invalid YouTube URL.');
-                videoId = match[1];
-            } else {
-                const video = await searchYouTube(query);
-                videoId = video.id;
-                title = video.title;
-                author = video.channel;
-                thumbnail = video.thumbnail;
-            }
-
-            await ctx.sock.sendMessage(ctx.from, {
-                text: `> ⬇️ *${bold('DOWNLOADING MP4 (720p)...')}*\n> ╰─➤ \`${title}\``,
-                edit: waitMsg.key
-            }).catch(() => {});
-
-            const videoData = await downloadMP4(videoId, 720);
-
-            if (waitMsg) await ctx.sock.sendMessage(ctx.from, { delete: waitMsg.key }).catch(() => {});
-
-            if (thumbnail) {
-                await ctx.send({
-                    image: { url: thumbnail },
-                    caption: `> 🎬 *${bold('VIDEO FOUND')}*\n> ────────────────\n> 📝 \`Title : ${title}\`\n> 👤 \`Channel : ${author}\`\n> ────────────────\n> ⏳ _Sending Video..._`
-                });
-            }
-
-            await ctx.send({
-                video: videoData.buffer || { url: videoData.url },
-                mimetype: 'video/mp4',
-                fileName: `${title.replace(/[^\w\s-]/g, '')}.mp4`,
-                caption: `> 🎬 *${bold('VIDEO DOWNLOADED')}*\n> ────────────────\n> 📝 \`Title : ${title}\`\n> 👤 \`Channel : ${author}\`\n> ────────────────\n> 💫 _POWERED BY ARSLAN MD_ 💫`
-            });
-
-            await ctx.react('✅');
-        } catch (err) {
-            logger.error(`[VIDEO] Error: ${err.message}`);
-            if (waitMsg) await ctx.sock.sendMessage(ctx.from, { delete: waitMsg.key }).catch(() => {});
-            await ctx.react('❌');
-            await ctx.reply(`> ❌ *${bold('FAILED')}*\n> ╰─➤ ${err.message}\n> ╰─➤ Try a different video.`);
+        const url = ctx.args[0];
+        if (!url || (!url.includes('facebook.com') && !url.includes('fb.watch'))) {
+            return ctx.reply(`> 📘 *${bold('USAGE')}*\n> ╰─➤ \`.facebook <video_link>\``);
         }
+        await downloadMedia(ctx, url, 'Facebook');
     }
 };
