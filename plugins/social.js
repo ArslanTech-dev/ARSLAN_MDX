@@ -3,12 +3,15 @@
  * ║  📱 SOCIAL.JS — ARSLAN MDX · Instagram & Facebook Downloader     ║
  * ╠══════════════════════════════════════════════════════════════════╣
  * ║  Commands: instagram (ig), facebook (fb)                         ║
- * ║  Features: No Watermark, Audio Fixed, Premium UI                 ║
+ * ║  API: Dave Tech APIs (No Watermark)                              ║
+ * ║  Features: Audio Fixed (Buffer Download), Premium Caption        ║
  * ╚══════════════════════════════════════════════════════════════════╝
  */
 
 import axios from 'axios';
 import logger from '../utils/logger.js';
+
+const DAVE_API = 'https://obitotechapis.devs.surf/downloader';
 
 const BOLD = {
   '0':'𝟎','1':'𝟏','2':'𝟐','3':'𝟑','4':'𝟒','5':'𝟓','6':'𝟔','7':'𝟕','8':'𝟖','9':'𝟗',
@@ -22,91 +25,80 @@ const BOLD = {
 const bold = (s) => String(s).replace(/[0-9A-Za-z]/g, (c) => BOLD[c] || c);
 
 // ═══════════════════════════════════════════════════════════════════
-// 🌐 API FETCHING LOGIC (Dave Tech + Siputzx Fallback)
+// 🌐 FETCH DATA FROM DAVE TECH API
 // ═══════════════════════════════════════════════════════════════════
-async function getInstagramData(url) {
-    // 1. Try Dave Tech API
+async function fetchDaveApi(url, platform) {
     try {
-        const res = await axios.get(`https://obitotechapis.devs.surf/downloader/instagram`, { params: { url }, timeout: 15000 });
+        const endpoint = platform === 'Instagram' ? 'instagram' : 'facebook';
+        const res = await axios.get(`${DAVE_API}/${endpoint}`, { 
+            params: { url: url }, 
+            timeout: 20000,
+            headers: { 'User-Agent': 'Mozilla/5.0' }
+        });
+
         const data = res.data;
-        if (data) {
-            let mediaUrl = data.result?.url || data.url || data.video || (Array.isArray(data.result) ? data.result[0]?.url : null);
-            if (mediaUrl) {
-                return {
-                    url: mediaUrl,
-                    author: data.result?.author || data.author || 'Instagram User',
-                    title: data.result?.title || 'Instagram Reel'
-                };
+        let mediaUrl = null;
+        let author = platform === 'Instagram' ? 'Instagram User' : 'Facebook User';
+        let title = platform === 'Instagram' ? 'Instagram Reel' : 'Facebook Video';
+
+        // Dave Tech API response parsing (handles arrays & objects)
+        if (data.result) {
+            if (typeof data.result === 'string') {
+                mediaUrl = data.result;
+            } else if (Array.isArray(data.result)) {
+                mediaUrl = data.result[0]?.url || data.result[0];
+            } else {
+                mediaUrl = data.result.url || data.result.video || data.result.hd;
             }
-        }
-    } catch (e) { logger.warn(`[IG] Dave Tech failed, trying fallback...`); }
+            
+            if (data.result.author) author = data.result.author;
+            if (data.result.title) title = data.result.title;
+        } 
+        
+        if (!mediaUrl && data.url) mediaUrl = data.url;
+        if (!mediaUrl && data.video) mediaUrl = data.video;
+        if (data.author) author = data.author;
 
-    // 2. Fallback: Siputzx API (Highly Reliable & No Watermark)
-    try {
-        const res = await axios.get(`https://api.siputzx.my.id/api/d/igdl?url=${encodeURIComponent(url)}`, { timeout: 15000 });
-        const data = res.data;
-        if (data?.data && Array.isArray(data.data) && data.data.length > 0) {
-            return {
-                url: data.data[0].url, // Siputzx returns high quality video with audio
-                author: 'Instagram User',
-                title: 'Instagram Reel'
-            };
-        }
-    } catch (e) { logger.warn(`[IG] Siputzx failed too.`); }
+        if (!mediaUrl) throw new Error('No media URL found in API response.');
 
-    throw new Error('Could not fetch Instagram video. Link might be private.');
-}
+        return { url: mediaUrl, author, title };
 
-async function getFacebookData(url) {
-    // Siputzx Fallback for FB (Highly Reliable)
-    try {
-        const res = await axios.get(`https://api.siputzx.my.id/api/d/fbdl?url=${encodeURIComponent(url)}`, { timeout: 15000 });
-        const data = res.data;
-        let videoUrl = data?.data?.url || data?.data?.hd || data?.data?.sd;
-        if (videoUrl) {
-            return {
-                url: videoUrl,
-                author: 'Facebook User',
-                title: 'Facebook Video'
-            };
-        }
-    } catch (e) { logger.warn(`[FB] Siputzx failed.`); }
-
-    throw new Error('Could not fetch Facebook video.');
+    } catch (err) {
+        logger.error(`[DAVE API] ${platform} Error: ${err.message}`);
+        throw new Error(`Failed to fetch ${platform} media. Link might be private.`);
+    }
 }
 
 // ═══════════════════════════════════════════════════════════════════
-// 🚀 MAIN LOGIC
+// 🚀 MAIN DOWNLOAD LOGIC (With Audio Fix)
 // ═══════════════════════════════════════════════════════════════════
-async function downloadMedia(ctx, url, platform, type) {
+async function downloadSocialMedia(ctx, url, platform) {
     let waitMsg;
     try {
-        waitMsg = await ctx.reply(`> ⏳ *${bold('Downloading')} ${platform} Media...*`);
+        waitMsg = await ctx.reply(`> ⏳ *Downloading ${platform} Media...*`);
         await ctx.react('⏳');
     } catch (e) {}
 
     try {
-        // Data fetch karo
-        let mediaData;
-        if (type === 'instagram') mediaData = await getInstagramData(url);
-        else mediaData = await getFacebookData(url);
+        // 1. Dave Tech API se data fetch karo
+        const mediaData = await fetchDaveApi(url, platform);
 
         if (waitMsg) await ctx.sock.sendMessage(ctx.from, { delete: waitMsg.key }).catch(() => {});
 
-        // 🎨 PREMIUM CAPTION
+        // 2. 🎨 PREMIUM CAPTION
         const caption = 
             `┌─❍「 ${platform === 'Instagram' ? '📸' : '📘'} *${bold(platform.toUpperCase())}* 」❍─┐\n` +
             `│ 👤 *Author :* ${mediaData.author}\n` +
-            `│ 📝 *Title  :* ${mediaData.title}\n` +
-            `│ 🎧 *Audio  :* Included\n` +
+            `│ 📝 *Title  :* ${mediaData.title.substring(0, 30)}...\n` +
+            `│ 🎧 *Audio  :* ✅ Included\n` +
             `└───────────────────────┘\n\n` +
             `> 💫 _POWERED BY ARSLAN MD_ 💫`;
 
-        // 🚀 BUFFER FIX (Taake audio drop na ho)
+        // 3. 🚀 BUFFER DOWNLOAD (Yeh Audio Fix Hai)
         try {
             const videoRes = await axios.get(mediaData.url, { 
                 responseType: 'arraybuffer', 
-                timeout: 30000,
+                timeout: 40000, 
                 headers: { 'User-Agent': 'Mozilla/5.0' }
             });
             const videoBuffer = Buffer.from(videoRes.data);
@@ -117,7 +109,7 @@ async function downloadMedia(ctx, url, platform, type) {
                 caption: caption
             });
         } catch (bufferErr) {
-            // Agar buffer fail ho, toh URL se try karo (Fallback)
+            // Agar Buffer fail ho (bohot bari file), toh direct URL try karo
             await ctx.send({
                 video: { url: mediaData.url },
                 mimetype: 'video/mp4',
@@ -148,7 +140,7 @@ export const instagram = {
         if (!url || !url.includes('instagram.com')) {
             return ctx.reply(`> 📸 *${bold('USAGE')}*\n> ╰─➤ \`.instagram <reel_or_post_link>\``);
         }
-        await downloadMedia(ctx, url, 'Instagram', 'instagram');
+        await downloadSocialMedia(ctx, url, 'Instagram');
     }
 };
 
@@ -160,6 +152,6 @@ export const facebook = {
         if (!url || (!url.includes('facebook.com') && !url.includes('fb.watch'))) {
             return ctx.reply(`> 📘 *${bold('USAGE')}*\n> ╰─➤ \`.facebook <video_link>\``);
         }
-        await downloadMedia(ctx, url, 'Facebook', 'facebook');
+        await downloadSocialMedia(ctx, url, 'Facebook');
     }
 };
