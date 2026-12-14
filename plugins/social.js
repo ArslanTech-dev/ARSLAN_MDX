@@ -142,17 +142,7 @@ async function downloadSocialMedia(ctx, url, platform) {
 // 📦 COMMANDS
 // ═══════════════════════════════════════════════════════════════════
 
-export const instagram = {
-    name: 'instagram',
-    aliases: ['ig', 'insta', 'reel'],
-    async run(ctx) {
-        const url = ctx.args[0];
-        if (!url || !url.includes('instagram.com')) {
-            return ctx.reply(`> 📸 *${bold('USAGE')}*\n> ╰─➤ \`.instagram <reel_or_post_link>\``);
-        }
-        await downloadSocialMedia(ctx, url, 'Instagram');
-    }
-};
+
 
 export const facebook = {
     name: 'facebook',
