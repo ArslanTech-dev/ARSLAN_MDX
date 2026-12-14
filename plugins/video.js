@@ -1,8 +1,10 @@
 /**
  * ╔══════════════════════════════════════════════════════════════════╗
- * ║  🎬 VIDEO.JS — ARSLAN MDX · YouTube Video Downloader (3 APIs)    ║
+ * ║  🎬 VIDEO.JS — ARSLAN MDX · YouTube Video Downloader             ║
  * ╠══════════════════════════════════════════════════════════════════╣
- * ║  Commands: video (ytmp4, mp4)                                    ║
+ * ║  Commands: video, ytv, ytmp4, mp4                                ║
+ * ║  API: Dave Tech APIs (/downloader/ytv)                           ║
+ * ║  Features: Quality Selector, Audio Fixed (Buffer), Premium UI    ║
  * ╚══════════════════════════════════════════════════════════════════╝
  */
 
@@ -24,55 +26,41 @@ const BOLD = {
 };
 const bold = (s) => String(s).replace(/[0-9A-Za-z]/g, (c) => BOLD[c] || c);
 
-const AXIOS_DEFAULTS = {
-    timeout: 30000, // 30s timeout taake bot hang na ho
-    headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-        'Accept': 'application/json, text/plain, */*'
-    }
-};
+const DAVE_YT_API = 'https://obitotechapis.devs.surf/downloader/ytv';
 
-async function tryRequest(getter, attempts = 2) {
-    let lastError;
-    for (let attempt = 1; attempt <= attempts; attempt++) {
-        try {
-            return await getter();
-        } catch (err) {
-            lastError = err;
-            if (attempt < attempts) await new Promise(r => setTimeout(r, 1000));
+// ═══════════════════════════════════════════════════════════════════
+// 🛠️ SMART EXTRACTOR (Video Link & Info)
+// ═══════════════════════════════════════════════════════════════════
+function findVideoUrl(obj) {
+    if (!obj) return null;
+
+    if (typeof obj === 'string') {
+        if (obj.startsWith('http') && (obj.includes('.mp4') || obj.includes('video') || obj.includes('googlevideo'))) {
+            return obj;
         }
     }
-    throw lastError;
-}
 
-// ═══════════════════════════════════════════════════════════════════
-// 🌐 MULTI-API FETCHERS
-// ═══════════════════════════════════════════════════════════════════
-async function getEliteProTechVideo(youtubeUrl) {
-    const apiUrl = `https://eliteprotech-apis.zone.id/ytdown?url=${encodeURIComponent(youtubeUrl)}&format=mp4`;
-    const res = await tryRequest(() => axios.get(apiUrl, AXIOS_DEFAULTS));
-    if (res?.data?.success && res?.data?.downloadURL) {
-        return { download: res.data.downloadURL, title: res.data.title };
+    if (Array.isArray(obj)) {
+        for (const item of obj) {
+            const found = findVideoUrl(item);
+            if (found) return found;
+        }
     }
-    throw new Error('EliteProTech failed');
-}
 
-async function getYupraVideo(youtubeUrl) {
-    const apiUrl = `https://api.yupra.my.id/api/downloader/ytmp4?url=${encodeURIComponent(youtubeUrl)}`;
-    const res = await tryRequest(() => axios.get(apiUrl, AXIOS_DEFAULTS));
-    if (res?.data?.success && res?.data?.data?.download_url) {
-        return { download: res.data.data.download_url, title: res.data.data.title };
+    if (typeof obj === 'object') {
+        const keysToCheck = ['video', 'url', 'download', 'hd', 'sd', 'videoUrl', 'video_url', 'link', 'downloadUrl'];
+        for (const key of keysToCheck) {
+            if (obj[key]) {
+                const found = findVideoUrl(obj[key]);
+                if (found) return found;
+            }
+        }
+        for (const key of Object.keys(obj)) {
+            const found = findVideoUrl(obj[key]);
+            if (found) return found;
+        }
     }
-    throw new Error('Yupra failed');
-}
-
-async function getOkatsuVideo(youtubeUrl) {
-    const apiUrl = `https://okatsu-rolezapiiz.vercel.app/downloader/ytmp4?url=${encodeURIComponent(youtubeUrl)}`;
-    const res = await tryRequest(() => axios.get(apiUrl, AXIOS_DEFAULTS));
-    if (res?.data?.result?.mp4) {
-        return { download: res.data.result.mp4, title: res.data.result.title };
-    }
-    throw new Error('Okatsu failed');
+    return null;
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -80,104 +68,124 @@ async function getOkatsuVideo(youtubeUrl) {
 // ═══════════════════════════════════════════════════════════════════
 export const video = {
     name: 'video',
-    aliases: ['ytmp4', 'mp4'],
+    aliases: ['ytv', 'ytmp4', 'mp4'],
     async run(ctx) {
-        let searchQuery = ctx.args.join(' ').trim();
-        
-        if (!searchQuery) {
-            return ctx.reply(`> 🎬 *${bold('USAGE')}*\n> ╰─➤ \`.video <search_query_or_url>\`\n> ╰─➤ \`Ex: .video Dhurandhar Trailer\``);
+        let args = [...ctx.args];
+        let quality = '360';
+
+        // Check karo agar last arg quality hai (360, 720, 1080)
+        if (args.length > 0 && ['360', '720', '1080'].includes(args[args.length - 1])) {
+            quality = args.pop();
+        }
+
+        const query = args.join(' ').trim();
+
+        if (!query) {
+            return ctx.reply(
+                `> 🎬 *${bold('USAGE')}*\n` +
+                `> ╰─➤ \`.video <video_name_or_url> [360/720/1080]\`\n` +
+                `> ╰─➤ \`Ex: .video Kesariya 720\``
+            );
         }
 
         let waitMsg;
         try {
-            waitMsg = await ctx.reply(`> 🔍 *${bold('SEARCHING VIDEO...')}*\n> ╰─➤ \`${searchQuery}\``);
+            waitMsg = await ctx.reply(`> 🔍 *${bold('SEARCHING VIDEO...')}*\n> ╰─➤ \`${query}\``);
             await ctx.react('⏳');
         } catch (e) {}
 
         try {
             let videoUrl = '';
             let videoTitle = '';
+            let videoAuthor = 'YouTube';
             let videoThumbnail = '';
 
-            // 1. URL check ya Search
-            if (searchQuery.startsWith('http://') || searchQuery.startsWith('https://')) {
-                videoUrl = searchQuery;
+            // 1. Agar URL hai toh direct use karo, warna YouTube search
+            if (query.includes('youtube.com') || query.includes('youtu.be')) {
+                videoUrl = query;
+                videoTitle = 'YouTube Video';
             } else {
-                const { videos } = await yts(searchQuery);
-                if (!videos || videos.length === 0) throw new Error('No videos found!');
-                videoUrl = videos[0].url;
-                videoTitle = videos[0].title;
-                videoThumbnail = videos[0].thumbnail;
-            }
-
-            // 2. Thumbnail bhejo (agar mila ho)
-            try {
-                const ytId = (videoUrl.match(/(?:youtu\.be\/|v=)([a-zA-Z0-9_-]{11})/) || [])[1];
-                const thumb = videoThumbnail || (ytId ? `https://i.ytimg.com/vi/${ytId}/sddefault.jpg` : undefined);
-                const captionTitle = videoTitle || searchQuery;
-                
-                if (thumb) {
-                    if (waitMsg) await ctx.sock.sendMessage(ctx.from, { delete: waitMsg.key }).catch(() => {});
-                    await ctx.send({
-                        image: { url: thumb },
-                        caption: `> 🎬 *${bold('VIDEO FOUND')}*\n> ────────────────\n> 📝 \`Title : ${captionTitle.substring(0, 30)}...\`\n> ⏳ _Downloading... Please wait._`
-                    });
+                const searchRes = await yts(query);
+                if (!searchRes.videos || searchRes.videos.length === 0) {
+                    throw new Error('No videos found on YouTube.');
                 }
-            } catch (e) { logger.warn('[VIDEO] Thumbnail error'); }
-
-            // 3. APIs Fallback List
-            const apiMethods = [
-                { name: 'EliteProTech', method: () => getEliteProTechVideo(videoUrl) },
-                { name: 'Yupra', method: () => getYupraVideo(videoUrl) },
-                { name: 'Okatsu', method: () => getOkatsuVideo(videoUrl) }
-            ];
-
-            let videoData = null;
-            for (const api of apiMethods) {
-                try {
-                    logger.info(`[VIDEO] Trying ${api.name}...`);
-                    videoData = await api.method();
-                    if (videoData?.download) break; // Success
-                } catch (err) {
-                    logger.warn(`[VIDEO] ${api.name} failed: ${err.message}`);
-                }
+                const firstVideo = searchRes.videos[0];
+                videoUrl = firstVideo.url;
+                videoTitle = firstVideo.title;
+                videoAuthor = firstVideo.author.name;
+                videoThumbnail = firstVideo.thumbnail;
             }
 
-            if (!videoData || !videoData.download) {
-                throw new Error('All download sources failed. Content may be restricted.');
-            }
-
-            // 4. Video Send karo
-            const finalTitle = videoData.title || videoTitle || 'Video';
-            const cleanFileName = finalTitle.replace(/[^\w\s-]/g, '').trim() + '.mp4';
-
-            const caption = 
-                `> 🎬 *${bold('VIDEO DOWNLOADED')}*\n` +
-                `> ────────────────\n` +
-                `> 📝 \`Title : ${finalTitle}\`\n` +
-                `> ────────────────\n` +
-                `> 💫 _POWERED BY ARSLAN MD_ 💫`;
-
-            await ctx.send({
-                video: { url: videoData.download },
-                mimetype: 'video/mp4',
-                fileName: cleanFileName,
-                caption: caption
+            // 2. Dave Tech API Call
+            const res = await axios.get(DAVE_YT_API, {
+                params: { url: videoUrl, quality: quality },
+                timeout: 25000,
+                headers: { 'User-Agent': 'Mozilla/5.0' }
             });
+
+            const downloadUrl = findVideoUrl(res.data);
+            if (!downloadUrl) {
+                throw new Error('Video link not found in API response.');
+            }
+
+            // API se title/author update agar mila ho
+            if (res.data?.title) videoTitle = res.data.title;
+            if (res.data?.author) videoAuthor = res.data.author;
+
+            if (waitMsg) await ctx.sock.sendMessage(ctx.from, { delete: waitMsg.key }).catch(() => {});
+
+            // 🎨 3. PREMIUM BOX CAPTION
+            const caption = 
+`*╭─❍══ ⃟ ⃟ ⃟   𝙰𝚁𝚂𝙻𝙰𝙽 𝙼𝙳𝚇   ⃟ ⃟ ⃟══⊷❍*
+┇◆╭┉┉┉┉┉┉┉┉┉┉━┈⊷
+┇◆┋🎬 *${bold('YOUTUBE VIDEO')}*
+┇◆┋
+┇◆┋🎵 *Title:* ${videoTitle.substring(0, 35)}
+┇◆┋👤 *Author:* ${videoAuthor}
+┇◆┋📺 *Quality:* ${quality}p
+┇◆┋🎧 *Audio:* ✅ Included
+┇◆┋📥 *Status:* Downloaded
+┇◆╰┉┉┉┉┉┉┉┉┉┉┉┉┉━┈⊷
+╰═══════════════════⍟
+
+> © powered by ARSLAN MD 🖤`;
+
+            // 🚀 4. BUFFER DOWNLOAD (Audio Fix)
+            try {
+                const videoRes = await axios.get(downloadUrl, { 
+                    responseType: 'arraybuffer', 
+                    timeout: 60000,
+                    maxContentLength: 100 * 1024 * 1024, // 100MB
+                    headers: { 'User-Agent': 'Mozilla/5.0' }
+                });
+                const videoBuffer = Buffer.from(videoRes.data);
+
+                await ctx.send({
+                    video: videoBuffer,
+                    mimetype: 'video/mp4',
+                    caption: caption
+                });
+            } catch (bufferErr) {
+                logger.warn(`[VIDEO] Buffer failed, trying URL method...`);
+                await ctx.send({
+                    video: { url: downloadUrl },
+                    mimetype: 'video/mp4',
+                    caption: caption
+                });
+            }
 
             try { await ctx.react('✅'); } catch {}
 
-        } catch (error) {
-            logger.error(`[VIDEO] Error: ${error.message}`);
+        } catch (err) {
+            logger.error(`[VIDEO] Error: ${err.message}`);
             if (waitMsg) await ctx.sock.sendMessage(ctx.from, { delete: waitMsg.key }).catch(() => {});
             try { await ctx.react('❌'); } catch {}
-            
-            let errorMessage = '❌ Failed to download video.';
-            if (error.message.includes('All download sources failed')) {
-                errorMessage = '❌ All download sources failed. The video might be blocked or too long.';
-            }
-            
-            await ctx.reply(`> ${errorMessage}\n> ╰─➤ Try a different video.`);
+
+            await ctx.reply(
+                `> ❌ *${bold('FAILED')}*\n` +
+                `> ╰─➤ ${err.message}\n` +
+                `> ╰─➤ Try a different video or quality.`
+            );
         }
     }
 };
