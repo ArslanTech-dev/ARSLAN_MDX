@@ -49,7 +49,7 @@ async function getPicsumWallpaper() {
 // ═══════════════════════════════════════════════════════════════════
 export const wallpaper = {
   name: 'wallpaper',
-  aliases: ['wall', 'wp', 'bg'],
+  aliases: [ 'bg'],
   async run(ctx) {
     await ctx.react('🖼️');
 
