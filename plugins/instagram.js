@@ -1,15 +1,19 @@
 /**
  * ╔══════════════════════════════════════════════════════════════════╗
- * ║  📸 INSTAGRAM.JS — ARSLAN MDX · Instagram Downloader             ║
+ * ║  📸 INSTAGRAM.JS — ARSLAN MDX · Qadeer API Downloader (Final)    ║
  * ╠══════════════════════════════════════════════════════════════════╣
  * ║  Commands: instagram, ig, insta, reel                            ║
- * ║  API: Dave Tech APIs (No Watermark)                              ║
- * ║  Features: Audio Fixed (Buffer), Ultra Premium Caption           ║
+ * ║  API: Qadeer API (/api/v1/ig/download)                           ║
+ * ║  Features: Buffer Audio Fix, Best Quality, Premium Box Caption   ║
  * ╚══════════════════════════════════════════════════════════════════╝
  */
 
 import axios from 'axios';
 import logger from '../utils/logger.js';
+
+// 🔑 Qadeer API Base URL
+const QADEER_API_BASE = 'https://qadeer-ai-api.vercel.app';
+const IG_ENDPOINT = `${QADEER_API_BASE}/api/v1/ig/download`;
 
 // ═══════════════════════════════════════════════════════════════════
 // 🔤 BOLD SERIF FONT
@@ -25,58 +29,75 @@ const BOLD = {
 };
 const bold = (s) => String(s).replace(/[0-9A-Za-z]/g, (c) => BOLD[c] || c);
 
-const DAVE_API = 'https://obitotechapis.devs.surf/downloader/instagram';
+// ⏱️ Cooldown (5s per user)
+const cooldowns = new Map();
+const checkCooldown = (jid) => {
+    if (cooldowns.has(jid) && Date.now() - cooldowns.get(jid) < 5000) return true;
+    cooldowns.set(jid, Date.now());
+    return false;
+};
 
 // ═══════════════════════════════════════════════════════════════════
-// 🛠️ SMART EXTRACTOR (Video Link + Details)
+// 🛠️ SMART PARSER (Handles `best` object & fallback keys)
 // ═══════════════════════════════════════════════════════════════════
-function findVideoUrl(obj) {
-    if (!obj) return null;
+function findMediaUrl(obj, depth = 0) {
+    if (!obj || depth > 6) return null;
 
     if (typeof obj === 'string') {
-        if (obj.startsWith('http') && (obj.includes('.mp4') || obj.includes('video') || obj.includes('instagram') || obj.includes('cdninstagram'))) {
-            return obj;
-        }
+        if (obj.startsWith('http')) return obj;
+        return null;
     }
 
     if (Array.isArray(obj)) {
         for (const item of obj) {
-            const found = findVideoUrl(item);
-            if (found) return found;
+            const u = findMediaUrl(item, depth + 1);
+            if (u) return u;
         }
+        return null;
     }
 
     if (typeof obj === 'object') {
-        const keysToCheck = ['video', 'url', 'play', 'download', 'hd', 'sd', 'videoUrl', 'video_url', 'link'];
-        for (const key of keysToCheck) {
-            if (obj[key]) {
-                const found = findVideoUrl(obj[key]);
-                if (found) return found;
+        const priorityKeys = [
+            'download_url', 'downloadUrl', 'download',
+            'video_url', 'videoUrl', 'video',
+            'hd', 'sd', 'url', 'src', 'link'
+        ];
+        for (const k of priorityKeys) {
+            if (obj[k]) {
+                const u = findMediaUrl(obj[k], depth + 1);
+                if (u) return u;
             }
         }
-
-        for (const key of Object.keys(obj)) {
-            const found = findVideoUrl(obj[key]);
-            if (found) return found;
+        for (const k of Object.keys(obj)) {
+            if (!priorityKeys.includes(k)) {
+                const u = findMediaUrl(obj[k], depth + 1);
+                if (u) return u;
+            }
         }
     }
     return null;
 }
 
-function extractDetails(obj) {
-    let title = 'Instagram Reel';
-    let author = 'Instagram User';
+function parseResponse(data) {
+    if (!data || data.ok !== true) {
+        throw new Error('API returned not OK');
+    }
 
-    try {
-        const str = JSON.stringify(obj);
-        const titleMatch = str.match(/"title"\s*:\s*"([^"]+)"/i) || str.match(/"caption"\s*:\s*"([^"]+)"/i);
-        const authorMatch = str.match(/"author"\s*:\s*"([^"]+)"/i) || str.match(/"username"\s*:\s*"([^"]+)"/i) || str.match(/"user"\s*:\s*"([^"]+)"/i);
+    // `best` se high-quality link nikaalo (screenshot ke mutabiq)
+    let mediaUrl = findMediaUrl(data.best);
+    if (!mediaUrl) mediaUrl = findMediaUrl(data.media);
+    if (!mediaUrl) mediaUrl = findMediaUrl(data.items);
+    if (!mediaUrl) mediaUrl = findMediaUrl(data.url);
 
-        if (titleMatch && titleMatch[1]) title = titleMatch[1].replace(/\\n/g, ' ');
-        if (authorMatch && authorMatch[1]) author = authorMatch[1];
-    } catch (e) {}
+    if (!mediaUrl) {
+        throw new Error('No media URL found in API response');
+    }
 
-    return { title, author };
+    const type = (data.best?.type || data.type || (mediaUrl.includes('.mp4') ? 'video' : 'image')).toLowerCase();
+    const title = data.best?.title || data.title || 'Instagram Reel';
+    const author = data.best?.author || data.best?.username || data.author || data.username || 'Instagram User';
+
+    return { mediaUrl, type, title, author };
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -95,6 +116,8 @@ export const instagram = {
             );
         }
 
+        if (checkCooldown(ctx.sender)) return;
+
         let waitMsg;
         try {
             waitMsg = await ctx.reply(`> ⏳ *${bold('Downloading Instagram Media...')}*`);
@@ -102,31 +125,28 @@ export const instagram = {
         } catch (e) {}
 
         try {
-            // 1. Call Dave Tech API
-            const res = await axios.get(DAVE_API, {
+            // 1. API Request
+            const res = await axios.get(IG_ENDPOINT, {
                 params: { url: url },
-                timeout: 20000,
-                headers: { 'User-Agent': 'Mozilla/5.0' }
+                timeout: 30000,
+                headers: { 'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json' }
             });
 
-            const videoUrl = findVideoUrl(res.data);
-            if (!videoUrl) {
-                throw new Error('Video link not found in API response.');
-            }
+            const media = parseResponse(res.data);
 
-            const { title, author } = extractDetails(res.data);
-
-            // Delete wait message
             if (waitMsg) await ctx.sock.sendMessage(ctx.from, { delete: waitMsg.key }).catch(() => {});
 
-            // 🎨 2. ULTRA PREMIUM BOX CAPTION
+            const isVideo = media.type === 'video' || media.mediaUrl.includes('.mp4');
+
+            // 🎨 2. PREMIUM BOX CAPTION
             const caption = 
 `*╭─❍══ ⃟ ⃟ ⃟   𝙰𝚁𝚂𝙻𝙰𝙽 𝙼𝙳𝚇   ⃟ ⃟ ⃟══⊷❍*
 ┇◆╭┉┉┉┉┉┉┉┉┉┉━┈⊷
 ┇◆┋📸 *${bold('INSTAGRAM DOWNLOADER')}*
 ┇◆┋
-┇◆┋🎵 *Title:* ${title.substring(0, 35)}
-┇◆┋👤 *Author:* ${author}
+┇◆┋🎵 *Title:* ${media.title.substring(0, 35)}
+┇◆┋👤 *Author:* ${media.author}
+┇◆┋📁 *Type:* ${isVideo ? 'Video 🎬' : 'Image 🖼️'}
 ┇◆┋🎧 *Audio:* ✅ Included
 ┇◆┋📥 *Status:* Downloaded
 ┇◆╰┉┉┉┉┉┉┉┉┉┉┉┉┉━┈⊷
@@ -134,27 +154,35 @@ export const instagram = {
 
 > © powered by ARSLAN MD 🖤`;
 
-            // 🚀 3. BUFFER DOWNLOAD (Audio Fix)
+            // 🚀 3. BUFFER DOWNLOAD (Audio 100% Fix)
             try {
-                const videoRes = await axios.get(videoUrl, { 
-                    responseType: 'arraybuffer', 
-                    timeout: 45000,
+                const mediaRes = await axios.get(media.mediaUrl, {
+                    responseType: 'arraybuffer',
+                    timeout: 50000,
+                    maxContentLength: 100 * 1024 * 1024,
                     headers: { 'User-Agent': 'Mozilla/5.0' }
                 });
-                const videoBuffer = Buffer.from(videoRes.data);
+                const buffer = Buffer.from(mediaRes.data);
 
-                await ctx.send({
-                    video: videoBuffer,
-                    mimetype: 'video/mp4',
-                    caption: caption
-                });
+                if (isVideo) {
+                    await ctx.send({
+                        video: buffer,
+                        mimetype: 'video/mp4',
+                        caption: caption
+                    });
+                } else {
+                    await ctx.send({
+                        image: buffer,
+                        caption: caption
+                    });
+                }
             } catch (bufferErr) {
-                logger.warn(`[INSTAGRAM] Buffer failed, trying URL method...`);
-                await ctx.send({
-                    video: { url: videoUrl },
-                    mimetype: 'video/mp4',
-                    caption: caption
-                });
+                logger.warn(`[IG] Buffer failed, trying URL method...`);
+                if (isVideo) {
+                    await ctx.send({ video: { url: media.mediaUrl }, mimetype: 'video/mp4', caption });
+                } else {
+                    await ctx.send({ image: { url: media.mediaUrl }, caption });
+                }
             }
 
             try { await ctx.react('✅'); } catch {}
@@ -166,8 +194,8 @@ export const instagram = {
 
             await ctx.reply(
                 `> ❌ *${bold('FAILED')}*\n` +
-                `> ╰─➤ API Error or Video is private.\n` +
-                `> ╰─➤ Make sure the link is public and try again.`
+                `╰─➤ ${err.message}\n` +
+                ` ╰─➤ Make sure the link is public.`
             );
         }
     }
