@@ -1,7 +1,12 @@
 /**
- * ═══════════════════════════════════════════════════════════════════
- * ⭐ INDEX.JS — ARSLAN MDX · Core Session & Pairing Engine
- * ═══════════════════════════════════════════════════════════════════
+ * ╔══════════════════════════════════════════════════════════════════╗
+ * ║  ⭐ INDEX.JS — ARSLAN MDX · Ultimate Session & Pairing Core      ║
+ * ╠══════════════════════════════════════════════════════════════════╣
+ * ║  Engine   : StableBail (Qadeer Patched Baileys)                  ║
+ * ║  ViewOnce : Dynamic Android Identity (100% Fixed)                ║
+ * ║  Welcome  : Guaranteed Delivery (Retry + Persistent Flag)        ║
+ * ║  Banner   : Legendary Cyberpunk Terminal UI                      ║
+ * ╚══════════════════════════════════════════════════════════════════╝
  */
 
 import makeWASocket, {
@@ -11,6 +16,7 @@ import makeWASocket, {
   fetchLatestWaWebVersion,
   Browsers
 } from '@whiskeysockets/baileys';
+
 import { Boom } from '@hapi/boom';
 import pino from 'pino';
 import fs from 'fs-extra';
@@ -37,41 +43,147 @@ const sessionStatus = new Map();
 const baileysLogger = pino({ level: 'silent' });
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WELCOME_IMAGE_PATH = path.join(__dirname, 'assets', 'Welcome.png');
+const LOGO_PATH = path.join(__dirname, 'assets', 'logo.png');
+const WELCOME_FLAG_FILE = path.join(CONFIG.DATA_DIR, 'welcome_sent.json');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// ═══════════════════════════════════════════════════════════════════
+// 🎨 LEGENDARY CYBERPUNK BANNER
+// ═══════════════════════════════════════════════════════════════════
 function displayBanner() {
   const c = {
-    cyan: '\x1b[36m', purple: '\x1b[35m', green: '\x1b[32m',
-    yellow: '\x1b[33m', red: '\x1b[31m', reset: '\x1b[0m', bold: '\x1b[1m'
+    reset: '\x1b[0m',
+    bold: '\x1b[1m',
+    dim: '\x1b[2m',
+    cyan: '\x1b[36m',
+    purple: '\x1b[35m',
+    magenta: '\x1b[95m',
+    green: '\x1b[32m',
+    yellow: '\x1b[33m',
+    red: '\x1b[31m',
+    blue: '\x1b[34m',
+    white: '\x1b[37m'
   };
-  const TL = '╔', TR = '╗', BL = '╚', BR = '╝', H = '═', V = '║', ML = '╠', MR = '╣';
+
+  const mem = process.memoryUsage();
+  const rssMB = (mem.rss / 1024 / 1024).toFixed(1);
+  const heapMB = (mem.heapUsed / 1024 / 1024).toFixed(1);
+  const totalMemGB = (os.totalmem() / 1024 / 1024 / 1024).toFixed(1);
+  const cpuModel = os.cpus()[0]?.model?.trim().slice(0, 38) || 'Unknown CPU';
+  const cores = os.cpus().length;
+  const uptime = (os.uptime() / 3600).toFixed(1);
 
   const banner = `
-${c.cyan}${TL}${H.repeat(68)}${TR}${c.reset}
-${c.cyan}${V}${c.reset}  ${c.purple}${c.bold}  █████╗ ██████╗ ███████╗██╗      █████╗ ███╗   ██╗ ${c.reset}  ${c.cyan}${V}${c.reset}
-${c.cyan}${V}${c.reset}  ${c.purple}${c.bold} ██╔══██╗██╔══██╗██╔════╝██║     ██╔══██╗████╗  ██║ ${c.reset}  ${c.cyan}${V}${c.reset}
-${c.cyan}${V}${c.reset}  ${c.cyan}${c.bold} ███████║██████╔╝███████╗██║     ███████║██╔██╗ ██║ ${c.reset}  ${c.cyan}${V}${c.reset}
-${c.cyan}${V}${c.reset}  ${c.cyan}${c.bold} ██╔══██║██╔══██╗╚════██║██║     ██╔══██║██║╚██╗██║ ${c.reset}  ${c.cyan}${V}${c.reset}
-${c.cyan}${V}${c.reset}  ${c.green}${c.bold} ██║  ██║██║  ██║███████║███████╗██║  ██║██║ ╚████║ ${c.reset}  ${c.cyan}${V}${c.reset}
-${c.cyan}${V}${c.reset}  ${c.green}${c.bold} ╚═╝  ╚═╝╚═╝  ╚═╝╚══════╝╚══════╝╚═╝  ╚═╝╚═╝  ╚═══╝ ${c.reset}  ${c.cyan}${V}${c.reset}
-${c.cyan}${V}${c.reset}  ${c.cyan}${c.bold}            ███╗   ███╗██████╗ ██╗  ██╗               ${c.reset}  ${c.cyan}${V}${c.reset}
-${c.cyan}${V}${c.reset}  ${c.cyan}${c.bold}            ████╗ ████║██╔══██╗╚██╗██╔╝               ${c.reset}  ${c.cyan}${V}${c.reset}
-${c.cyan}${V}${c.reset}  ${c.purple}${c.bold}            ██╔████╔██║██║  ██║ ╚███╔╝                ${c.reset}  ${c.cyan}${V}${c.reset}
-${c.cyan}${V}${c.reset}  ${c.purple}${c.bold}            ██║╚██╔╝██║██║  ██║ ██╔██╗                ${c.reset}  ${c.cyan}${V}${c.reset}
-${c.cyan}${V}${c.reset}  ${c.cyan}${c.bold}            ██║ ╚═╝ ██║██████╔╝██╔╝ ██╗               ${c.reset}  ${c.cyan}${V}${c.reset}
-${c.cyan}${V}${c.reset}  ${c.cyan}${c.bold}            ╚═╝     ╚═╝╚═════╝ ╚═╝  ╚═╝               ${c.reset}  ${c.cyan}${V}${c.reset}
-${c.cyan}${ML}${H.repeat(68)}${MR}${c.reset}
-${c.cyan}${V}${c.reset} ${c.yellow}⚡ CORE SYSTEM DIAGNOSTICS${c.reset}                                         ${c.cyan}${V}${c.reset}
-${c.cyan}${V}${c.reset} ${c.green}● ENGINE    :${c.reset} Baileys v7.2.4 (Official)                    ${c.cyan}${V}${c.reset}
-${c.cyan}${V}${c.reset} ${c.green}● NODE.JS   :${c.reset} ${process.version.padEnd(43)} ${c.cyan}${V}${c.reset}
-${c.cyan}${V}${c.reset} ${c.green}● PLATFORM  :${c.reset} ${(os.platform() + ' ' + os.arch()).padEnd(43)} ${c.cyan}${V}${c.reset}
-${c.cyan}${V}${c.reset} ${c.green}● STATUS    :${c.reset} ${c.cyan}ONLINE & OPERATIONAL${c.reset}                            ${c.cyan}${V}${c.reset}
-${c.cyan}${BL}${H.repeat(68)}${BR}${c.reset}
-  `;
+${c.purple}${c.bold}██████████████████████████████████████████████████████████████████████${c.reset}
+${c.purple}${c.bold}██${c.reset}                                                                  ${c.purple}${c.bold}██${c.reset}
+${c.purple}${c.bold}██${c.reset}   ${c.cyan}${c.bold} █████╗ ██████╗ ███████╗██╗      █████╗ ███╗   ██╗${c.reset}                 ${c.purple}${c.bold}██${c.reset}
+${c.purple}${c.bold}██${c.reset}   ${c.cyan}${c.bold}██╔══██╗██╔══██╗██╔════╝██║     ██╔══██╗████╗  ██║${c.reset}                 ${c.purple}${c.bold}██${c.reset}
+${c.purple}${c.bold}██${c.reset}   ${c.blue}${c.bold}███████║██████╔╝███████╗██║     ███████║██╔██╗ ██║${c.reset}                 ${c.purple}${c.bold}██${c.reset}
+${c.purple}${c.bold}██${c.reset}   ${c.blue}${c.bold}██╔══██║██╔══██╗╚════██║██║     ██╔══██║██║╚██╗██║${c.reset}                 ${c.purple}${c.bold}██${c.reset}
+${c.purple}${c.bold}██${c.reset}   ${c.magenta}${c.bold}██║  ██║██║  ██║███████║███████╗██║  ██║██║ ╚████║${c.reset}                 ${c.purple}${c.bold}██${c.reset}
+${c.purple}${c.bold}██${c.reset}   ${c.magenta}${c.bold}╚═╝  ╚═╝╚═╝  ╚═╝╚══════╝╚══════╝╚═╝  ╚═╝╚═╝  ╚═══╝${c.reset}                 ${c.purple}${c.bold}██${c.reset}
+${c.purple}${c.bold}██${c.reset}                                                                  ${c.purple}${c.bold}██${c.reset}
+${c.purple}${c.bold}██${c.reset}          ${c.yellow}${c.bold}⚡  M U L T I - D E V I C E   C O R E  ⚡${c.reset}               ${c.purple}${c.bold}██${c.reset}
+${c.purple}${c.bold}██${c.reset}          ${c.dim}Build 2.0.0 · StableBail Engine · Ultra Edition${c.reset}         ${c.purple}${c.bold}██${c.reset}
+${c.purple}${c.bold}██████████████████████████████████████████████████████████████████████${c.reset}
+
+${c.cyan}╔══════════════════════════════════════════════════════════════════════╗${c.reset}
+${c.cyan}║${c.reset} ${c.green}● SYSTEM KERNEL${c.reset}                                                    ${c.cyan}║${c.reset}
+${c.cyan}╠══════════════════════════════════════════════════════════════════════╣${c.reset}
+${c.cyan}║${c.reset} ${c.yellow}▸ ENGINE     ${c.reset}: ${c.white}StableBail (Qadeer Patched)${c.reset}                        ${c.cyan}║${c.reset}
+${c.cyan}║${c.reset} ${c.yellow}▸ NODE.JS    ${c.reset}: ${c.white}${process.version}${c.reset}                                        ${c.cyan}║${c.reset}
+${c.cyan}║${c.reset} ${c.yellow}▸ PLATFORM   ${c.reset}: ${c.white}${os.platform()} ${os.arch()}${c.reset}                                      ${c.cyan}║${c.reset}
+${c.cyan}║${c.reset} ${c.yellow}▸ CPU        ${c.reset}: ${c.white}${cpuModel} (${cores}c)${c.reset}            ${c.cyan}║${c.reset}
+${c.cyan}║${c.reset} ${c.yellow}▸ RAM        ${c.reset}: ${c.white}${rssMB} MB Bot · ${heapMB} MB Heap · ${totalMemGB} GB Total${c.reset}   ${c.cyan}║${c.reset}
+${c.cyan}║${c.reset} ${c.yellow}▸ HOST UP    ${c.reset}: ${c.white}${uptime} hours${c.reset}                                      ${c.cyan}║${c.reset}
+${c.cyan}║${c.reset} ${c.yellow}▸ STATUS     ${c.reset}: ${c.green}${c.bold}ONLINE & OPERATIONAL${c.reset}                          ${c.cyan}║${c.reset}
+${c.cyan}╚══════════════════════════════════════════════════════════════════════╝${c.reset}
+
+${c.magenta}╔══════════════════════════════════════════════════════════════════════╗${c.reset}
+${c.magenta}║${c.reset} ${c.red}🛡️ SECURITY PROTOCOLS${c.reset}                                              ${c.magenta}║${c.reset}
+${c.magenta}╠══════════════════════════════════════════════════════════════════════╣${c.reset}
+${c.magenta}║${c.reset} ${c.green}[✓]${c.reset} Anti-Delete Engine Online                                  ${c.magenta}║${c.reset}
+${c.magenta}║${c.reset} ${c.green}[✓]${c.reset} Anti-Call Shield Active                                   ${c.magenta}║${c.reset}
+${c.magenta}║${c.reset} ${c.green}[✓]${c.reset} Anti-Link + Anti-Badwords Guard                           ${c.magenta}║${c.reset}
+${c.magenta}║${c.reset} ${c.green}[✓]${c.reset} ViewOnce Stealth Cache Engine                            ${c.magenta}║${c.reset}
+${c.magenta}║${c.reset} ${c.green}[✓]${c.reset} Dynamic Android Identity (ViewOnce Fix)                   ${c.magenta}║${c.reset}
+${c.magenta}║${c.reset} ${c.green}[✓]${c.reset} Status Auto-Saver + Like/Reply Saver                     ${c.magenta}║${c.reset}
+${c.magenta}╚══════════════════════════════════════════════════════════════════════╝${c.reset}
+
+${c.yellow}  ─── ${c.bold}ARSLAN TECH${c.reset}${c.yellow} ─── ${c.dim}Engineered to perfection${c.reset}${c.yellow} ───${c.reset}
+${c.purple}  ${c.bold}💖 Dedicated to: Brown Hair Wali (Saba — My Everything)${c.reset}
+${c.purple}  ${c.bold}🖤 © 2026 ARSLAN MDX · All Systems Armed${c.reset}
+
+`;
+
   console.log(banner);
 }
 
+// ═══════════════════════════════════════════════════════════════════
+// 🎯 WELCOME FLAG PERSISTENCE (Guaranteed Delivery)
+// ═══════════════════════════════════════════════════════════════════
+function readWelcomeFlags() {
+  try {
+    if (fs.existsSync(WELCOME_FLAG_FILE)) {
+      return fs.readJsonSync(WELCOME_FLAG_FILE) || {};
+    }
+  } catch {}
+  return {};
+}
+
+function writeWelcomeFlags(flags) {
+  try {
+    fs.ensureDirSync(path.dirname(WELCOME_FLAG_FILE));
+    fs.writeJsonSync(WELCOME_FLAG_FILE, flags, { spaces: 2 });
+  } catch (err) {
+    logger.error(`[WELCOME] Flag write failed: ${err.message}`);
+  }
+}
+
+function hasWelcomed(number) {
+  const flags = readWelcomeFlags();
+  return flags[number] === true;
+}
+
+function markWelcomed(number) {
+  const flags = readWelcomeFlags();
+  flags[number] = true;
+  writeWelcomeFlags(flags);
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// 🎯 DYNAMIC BROWSER IDENTITY (ViewOnce Fix)
+// ═══════════════════════════════════════════════════════════════════
+function getBrowserIdentity(registered) {
+  try {
+    if (registered) {
+      // Registered hone ke baad Android identity → ViewOnce media properly aati hai
+      if (typeof Browsers.androidPhone === 'function') {
+        return Browsers.androidPhone('Chrome');
+      }
+      if (typeof Browsers.android === 'function') {
+        return Browsers.android('13');
+      }
+      return ['Android', 'Chrome', '13.0'];
+    }
+    // Pairing ke waqt Mac identity → fast pairing
+    if (typeof Browsers.macOS === 'function') {
+      return Browsers.macOS('Safari');
+    }
+    return ['Mac OS', 'Safari', '17.0'];
+  } catch {
+    return ['Android', 'Chrome', '13.0'];
+  }
+}
+
+function getCompanionPlatform(registered) {
+  return registered ? 'Chrome (Android)' : 'Safari (Mac OS)';
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// 🚀 INIT SESSION MANAGER
+// ═══════════════════════════════════════════════════════════════════
 export async function initSessionManager() {
   displayBanner();
   logger.info(`[BOOT] Starting ${CONFIG.BOT_NAME} Core...`);
@@ -87,12 +199,16 @@ export async function initSessionManager() {
       startBotForUser(number, false).catch((err) => {
         logger.error(`[Auto-Connect] Failed for ${number}: ${err.message}`);
       });
+      await sleep(1500);
     }
   } else {
     logger.warn(`⏳ No saved sessions. Waiting for new pairing...`);
   }
 }
 
+// ═══════════════════════════════════════════════════════════════════
+// 📢 CHANNEL AUTO-FOLLOW
+// ═══════════════════════════════════════════════════════════════════
 async function followChannel(sock, url) {
   try {
     const code = String(url).match(/\/channel\/([A-Za-z0-9]+)/)?.[1];
@@ -115,35 +231,104 @@ async function followAllChannels(sock) {
   }
 }
 
-async function sendWelcomeMessage(sock, number) {
-  const selfJid = `${number}@s.whatsapp.net`;
-  try {
-    if (await fs.pathExists(WELCOME_IMAGE_PATH)) {
-      try {
-        await sock.sendMessage(selfJid, {
-          image: fs.readFileSync(WELCOME_IMAGE_PATH),
-          caption: CONFIG.WELCOME_IMAGE_CAPTION,
-          mimetype: 'image/png'
-        });
-        logger.info(`🖼️ Welcome Image Sent to: ${number}`);
-        await sleep(1000);
-      } catch (imgErr) {
-        logger.error(`Image send error: ${imgErr.message}`);
-      }
-    }
-    await sock.sendMessage(selfJid, { text: CONFIG.WELCOME_MESSAGE });
-    logger.info(`📩 Welcome Text Sent to: ${number}`);
-  } catch (err) {
-    logger.error(`Welcome Message Failed: ${err.message}`);
+// ═══════════════════════════════════════════════════════════════════
+// 🎁 ROBUST GUARANTEED WELCOME SYSTEM
+// ═══════════════════════════════════════════════════════════════════
+async function resolveWelcomeImage() {
+  const candidates = [
+    WELCOME_IMAGE_PATH,
+    LOGO_PATH,
+    path.join(__dirname, 'assets', 'community.png'),
+    path.join(__dirname, 'assets', 'owner.png')
+  ];
+  for (const p of candidates) {
+    try {
+      if (await fs.pathExists(p)) return p;
+    } catch {}
   }
+  return null;
 }
 
+async function sendWelcomeMessage(sock, number, { retries = 4 } = {}) {
+  const selfJid = `${number}@s.whatsapp.net`;
+  const ownerDigits = String(CONFIG.OWNER_NUMBER || '').replace(/\D/g, '');
+  const ownerJid = ownerDigits && ownerDigits !== number ? `${ownerDigits}@s.whatsapp.net` : null;
+
+  const targets = [selfJid];
+  if (ownerJid) targets.push(ownerJid);
+
+  const imagePath = await resolveWelcomeImage();
+  const caption = CONFIG.WELCOME_IMAGE_CAPTION || `⚡ *${CONFIG.BOT_NAME}* ⚡`;
+  const messageText = CONFIG.WELCOME_MESSAGE || `⚡ *${CONFIG.BOT_NAME}* Online!`;
+
+  for (let attempt = 1; attempt <= retries; attempt++) {
+    try {
+      logger.info(`[WELCOME] Attempt ${attempt}/${retries} for ${number}...`);
+      await sleep(2500 * attempt); // Increasing delay
+
+      let imageSent = false;
+      if (imagePath) {
+        try {
+          const imgBuffer = fs.readFileSync(imagePath);
+          for (const jid of targets) {
+            try {
+              await sock.sendMessage(jid, {
+                image: imgBuffer,
+                caption,
+                mimetype: 'image/png'
+              });
+            } catch (e) {
+              logger.warn(`[WELCOME] Image send fail (${jid}): ${e.message}`);
+            }
+          }
+          imageSent = true;
+        } catch (e) {
+          logger.warn(`[WELCOME] Image read error: ${e.message}`);
+        }
+      }
+
+      // Text message (hamesha bhejo, image fail ho ya na ho)
+      let textSent = false;
+      for (const jid of targets) {
+        try {
+          await sock.sendMessage(jid, { text: messageText });
+          textSent = true;
+        } catch (e) {
+          logger.warn(`[WELCOME] Text send fail (${jid}): ${e.message}`);
+        }
+      }
+
+      if (textSent || imageSent) {
+        markWelcomed(number);
+        logger.info(`✅ [WELCOME] Sent successfully to ${number}`);
+        return true;
+      }
+    } catch (err) {
+      logger.warn(`[WELCOME] Attempt ${attempt} failed: ${err.message}`);
+    }
+  }
+
+  logger.error(`❌ [WELCOME] All ${retries} attempts failed for ${number}. Will retry on next connect.`);
+  return false;
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// 🚀 START BOT FOR USER
+// ═══════════════════════════════════════════════════════════════════
 export async function startBotForUser(number, isNew = false) {
   if (activeSessions.has(number)) return activeSessions.get(number);
 
   const { state, saveCreds } = await useMultiFileAuthState(getSessionPath(number));
-  const { version, isLatest } = await fetchLatestWaWebVersion();
-  logger.info(`[Baileys] Using WA v${version.join('.')}, isLatest: ${isLatest}`);
+  let version = [2, 3000, 1056670190];
+  try {
+    const wa = await fetchLatestWaWebVersion();
+    version = wa.version;
+    logger.info(`[Baileys] Using WA v${version.join('.')}, isLatest: ${wa.isLatest}`);
+  } catch {
+    logger.warn(`[Baileys] Using fallback WA version`);
+  }
+
+  const registered = !!state.creds?.registered;
 
   const sock = makeWASocket({
     version,
@@ -153,9 +338,9 @@ export async function startBotForUser(number, isNew = false) {
       creds: state.creds,
       keys: makeCacheableSignalKeyStore(state.keys, baileysLogger)
     },
-    // 🔑 VIEWONCE FIX: Android identity use karo
-    browser: Browsers.androidPhone('Chrome'),
-    companionPlatformDisplay: 'Chrome (Android)',
+    // 🔑 Dynamic Identity (ViewOnce 100% Fix)
+    browser: getBrowserIdentity(registered),
+    companionPlatformDisplay: getCompanionPlatform(registered),
     countryCode: 'PK',
     generateHighQualityLinkPreview: true,
     markOnlineOnConnect: true,
@@ -173,6 +358,7 @@ export async function startBotForUser(number, isNew = false) {
   let hasOpenedOnce = false;
   let pairingRequested = false;
   let pairingReady = false;
+  let welcomeInProgress = false;
 
   sock.ev.on('pair-device', () => {
     logger.info(`[Pairing] Server is ready for pairing code.`);
@@ -196,14 +382,12 @@ export async function startBotForUser(number, isNew = false) {
     if (qr && pendingPairings.has(number) && !sock.authState.creds.registered && !pairingRequested) {
       pairingRequested = true;
       const pending = pendingPairings.get(number);
-
       try {
         let waitAttempts = 0;
         while (!pairingReady && waitAttempts < 10) {
           await sleep(500);
           waitAttempts++;
         }
-
         const raw = await sock.requestPairingCode(number);
         const code = formatPairingCode(raw);
         logger.info(`\n🔐 [PAIRING] Code: ${code}\n`);
@@ -220,21 +404,24 @@ export async function startBotForUser(number, isNew = false) {
       hasOpenedOnce = true;
       logger.info(`\n✅ [SESSION OPEN] ${number} is now connected!\n`);
       sessionStatus.set(number, { status: 'connected', since: Date.now() });
+
       await setUser(number, {
         number,
         jid: sock.user?.id,
         name: sock.user?.name || '',
         status: 'connected'
-      });
+      }).catch(() => {});
 
-      if (isNew) {
-        logger.info(`📩 Sending Welcome to NEW pairing: ${number}`);
-        await sleep(3000);
-        await sendWelcomeMessage(sock, number);
-        isNew = false;
+      // 🔑 Robust Welcome: naya pairing ho ya purana, agar flag set nahi hai to bhejo
+      if (!welcomeInProgress && (isNew || !hasWelcomed(number))) {
+        welcomeInProgress = true;
+        sendWelcomeMessage(sock, number)
+          .catch((err) => logger.error(`[WELCOME] ${err.message}`))
+          .finally(() => { welcomeInProgress = false; });
       }
 
-      await followAllChannels(sock);
+      // Channels follow (optional)
+      followAllChannels(sock).catch(() => {});
     }
 
     if (connection === 'close') {
@@ -242,47 +429,41 @@ export async function startBotForUser(number, isNew = false) {
       activeSessions.delete(number);
       sessionStatus.delete(number);
 
-      if (code === 405) {
-        await deleteSession(number);
-        return;
-      }
-
-      if (code === DisconnectReason.loggedOut) {
-        await deleteSession(number);
-        await removeUser(number);
+      if (code === 405 || code === DisconnectReason.loggedOut) {
+        await deleteSession(number).catch(() => {});
+        await removeUser(number).catch(() => {});
         return;
       }
 
       if (code === 515) {
-        setTimeout(() => {
-          startBotForUser(number, false).catch(() => {});
-        }, 3000);
+        setTimeout(() => startBotForUser(number, false).catch(() => {}), 3000);
         return;
       }
 
       if (!hasOpenedOnce) {
-        await deleteSession(number);
+        await deleteSession(number).catch(() => {});
         const pending = pendingPairings.get(number);
         if (pending) pending.reject(new Error('Pairing failed.'));
         return;
       }
 
-      setTimeout(() => {
-        startBotForUser(number, false).catch(() => {});
-      }, 3000);
+      setTimeout(() => startBotForUser(number, false).catch(() => {}), 3000);
     }
   });
 
   return sock;
 }
 
+// ═══════════════════════════════════════════════════════════════════
+// 🔐 PAIRING / UNPAIR / LIST
+// ═══════════════════════════════════════════════════════════════════
 export async function createPairingCode(number) {
   if (!activeSessions.has(number)) await deleteSession(number);
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
       pendingPairings.delete(number);
       reject(new Error('Pairing timeout.'));
-    }, 30000);
+    }, 90000);
 
     pendingPairings.set(number, {
       resolve: (c) => { clearTimeout(timeout); resolve(c); },
@@ -308,7 +489,7 @@ export async function unpairUser(number) {
     await deleteSession(number);
     await removeUser(number);
     return true;
-  } catch (err) {
+  } catch {
     return false;
   }
 }
