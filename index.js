@@ -1,6 +1,6 @@
 /**
  * ═══════════════════════════════════════════════════════════════════
- * ⭐ INDEX.JS — ARSLAN MDX · Ultra Strong Pairing Engine
+ * ⭐ INDEX.JS — ARSLAN MDX · Core Session & Pairing Engine
  * ═══════════════════════════════════════════════════════════════════
  */
 
@@ -10,8 +10,7 @@ import makeWASocket, {
   makeCacheableSignalKeyStore,
   fetchLatestWaWebVersion,
   Browsers
-} from '@whiskeysockets/baileys'; // 🔑 Naya Package Import kiya gaya hai
-
+} from '@whiskeysockets/baileys';
 import { Boom } from '@hapi/boom';
 import pino from 'pino';
 import fs from 'fs-extra';
@@ -20,7 +19,12 @@ import os from 'os';
 import { fileURLToPath } from 'url';
 
 import { CONFIG } from './config.js';
-import { ensureSessionRoot, getSessionPath, deleteSession, listStoredSessions } from './utils/sessionManager.js';
+import {
+  ensureSessionRoot,
+  getSessionPath,
+  deleteSession,
+  listStoredSessions
+} from './utils/sessionManager.js';
 import { setUser, removeUser } from './utils/database.js';
 import logger from './utils/logger.js';
 import { formatPairingCode } from './pair.js';
@@ -59,12 +63,10 @@ ${c.cyan}${V}${c.reset}  ${c.cyan}${c.bold}            ██║ ╚═╝ █�
 ${c.cyan}${V}${c.reset}  ${c.cyan}${c.bold}            ╚═╝     ╚═╝╚═════╝ ╚═╝  ╚═╝               ${c.reset}  ${c.cyan}${V}${c.reset}
 ${c.cyan}${ML}${H.repeat(68)}${MR}${c.reset}
 ${c.cyan}${V}${c.reset} ${c.yellow}⚡ CORE SYSTEM DIAGNOSTICS${c.reset}                                         ${c.cyan}${V}${c.reset}
-${c.cyan}${V}${c.reset} ${c.green}● ENGINE    :${c.reset} redxbailays-v1 (Patched Fork)                ${c.cyan}${V}${c.reset}
+${c.cyan}${V}${c.reset} ${c.green}● ENGINE    :${c.reset} Baileys v7.2.4 (Official)                    ${c.cyan}${V}${c.reset}
 ${c.cyan}${V}${c.reset} ${c.green}● NODE.JS   :${c.reset} ${process.version.padEnd(43)} ${c.cyan}${V}${c.reset}
 ${c.cyan}${V}${c.reset} ${c.green}● PLATFORM  :${c.reset} ${(os.platform() + ' ' + os.arch()).padEnd(43)} ${c.cyan}${V}${c.reset}
 ${c.cyan}${V}${c.reset} ${c.green}● STATUS    :${c.reset} ${c.cyan}ONLINE & OPERATIONAL${c.reset}                            ${c.cyan}${V}${c.reset}
-${c.cyan}${ML}${H.repeat(68)}${MR}${c.reset}
-${c.cyan}${V}${c.reset} ${c.red}💖 DEDICATION: For Brown Hair Wali (My Everything)${c.reset}              ${c.cyan}${V}${c.reset}
 ${c.cyan}${BL}${H.repeat(68)}${BR}${c.reset}
   `;
   console.log(banner);
@@ -72,10 +74,10 @@ ${c.cyan}${BL}${H.repeat(68)}${BR}${c.reset}
 
 export async function initSessionManager() {
   displayBanner();
-  logger.info(`[BOOT] Starting ARSLAN MDX Core...`);
+  logger.info(`[BOOT] Starting ${CONFIG.BOT_NAME} Core...`);
   await sleep(300);
   await ensureSessionRoot();
-  logger.success(`[BOOT] Storage mounted.`);
+  logger.info(`[BOOT] Storage mounted: ${CONFIG.SESSION_DIR}`);
   await sleep(300);
 
   const storedSessions = await listStoredSessions();
@@ -83,11 +85,11 @@ export async function initSessionManager() {
     logger.info(`🔄 Found ${storedSessions.length} saved session(s). Auto-reconnecting...`);
     for (const number of storedSessions) {
       startBotForUser(number, false).catch((err) => {
-        logger.error(`[Auto-Connect] Failed for ${number}:`, err.message);
+        logger.error(`[Auto-Connect] Failed for ${number}: ${err.message}`);
       });
     }
   } else {
-    logger.warn(`⏳ No saved sessions. Waiting for new connection...`);
+    logger.warn(`⏳ No saved sessions. Waiting for new pairing...`);
   }
 }
 
@@ -98,7 +100,7 @@ async function followChannel(sock, url) {
     const meta = await sock.newsletterMetadata('invite', code);
     if (!meta?.id) return false;
     await sock.newsletterFollow(meta.id);
-    logger.success(`✅ Channel Followed: ${meta.name || meta.id}`);
+    logger.info(`✅ Channel Followed: ${meta.name || meta.id}`);
     return true;
   } catch (err) {
     logger.warn(`Channel follow failed: ${err.message}`);
@@ -107,7 +109,7 @@ async function followChannel(sock, url) {
 }
 
 async function followAllChannels(sock) {
-  for (const url of CONFIG.FOLLOW_CHANNELS) {
+  for (const url of CONFIG.FOLLOW_CHANNELS || []) {
     await followChannel(sock, url);
     await sleep(1500);
   }
@@ -121,16 +123,16 @@ async function sendWelcomeMessage(sock, number) {
         await sock.sendMessage(selfJid, {
           image: fs.readFileSync(WELCOME_IMAGE_PATH),
           caption: CONFIG.WELCOME_IMAGE_CAPTION,
-          mimetype: 'image/png',
+          mimetype: 'image/png'
         });
-        logger.success(`🖼️ Welcome Image Sent to: ${number}`);
+        logger.info(`🖼️ Welcome Image Sent to: ${number}`);
         await sleep(1000);
       } catch (imgErr) {
         logger.error(`Image send error: ${imgErr.message}`);
       }
     }
     await sock.sendMessage(selfJid, { text: CONFIG.WELCOME_MESSAGE });
-    logger.success(`📩 Welcome Text Sent to: ${number}`);
+    logger.info(`📩 Welcome Text Sent to: ${number}`);
   } catch (err) {
     logger.error(`Welcome Message Failed: ${err.message}`);
   }
@@ -149,16 +151,17 @@ export async function startBotForUser(number, isNew = false) {
     printQRInTerminal: false,
     auth: {
       creds: state.creds,
-      keys: makeCacheableSignalKeyStore(state.keys, baileysLogger),
+      keys: makeCacheableSignalKeyStore(state.keys, baileysLogger)
     },
-    browser: Browsers.macOS('Chrome'), // 🔑 Yahan Android Phone Fix kiya gaya hai
-    companionPlatformDisplay: 'Chrome (Mac OS)', // 🔑 Platform Display update
+    // 🔑 VIEWONCE FIX: Android identity use karo
+    browser: Browsers.androidPhone('Chrome'),
+    companionPlatformDisplay: 'Chrome (Android)',
     countryCode: 'PK',
     generateHighQualityLinkPreview: true,
-    markOnlineOnConnect: true, 
+    markOnlineOnConnect: true,
     syncFullHistory: false,
     connectTimeoutMs: 60_000,
-    defaultQueryTimeoutMs: 60_000,
+    defaultQueryTimeoutMs: 60_000
   });
 
   activeSessions.set(number, sock);
@@ -178,10 +181,12 @@ export async function startBotForUser(number, isNew = false) {
 
   sock.ev.on('messages.upsert', async (m) => {
     for (const msg of m.messages) {
-      if (!msg.message) continue; 
+      if (!msg.message) continue;
       try {
         await handleMessage(sock, msg, number);
-      } catch (err) {}
+      } catch (err) {
+        logger.error(`[UPSERT] ${err.message}`);
+      }
     }
   });
 
@@ -201,7 +206,7 @@ export async function startBotForUser(number, isNew = false) {
 
         const raw = await sock.requestPairingCode(number);
         const code = formatPairingCode(raw);
-        logger.success(`\n🔐 [PAIRING] Code: ${code}\n`);
+        logger.info(`\n🔐 [PAIRING] Code: ${code}\n`);
         pending.resolve(code);
       } catch (err) {
         pending.reject(new Error(`Pairing failed: ${err.message}`));
@@ -213,13 +218,18 @@ export async function startBotForUser(number, isNew = false) {
 
     if (connection === 'open') {
       hasOpenedOnce = true;
-      logger.success(`\n✅ [SESSION OPEN] ${number} is now connected!\n`);
+      logger.info(`\n✅ [SESSION OPEN] ${number} is now connected!\n`);
       sessionStatus.set(number, { status: 'connected', since: Date.now() });
-      await setUser(number, { number, jid: sock.user?.id, name: sock.user?.name || '', status: 'connected' });
+      await setUser(number, {
+        number,
+        jid: sock.user?.id,
+        name: sock.user?.name || '',
+        status: 'connected'
+      });
 
       if (isNew) {
         logger.info(`📩 Sending Welcome to NEW pairing: ${number}`);
-        await sleep(3000); 
+        await sleep(3000);
         await sendWelcomeMessage(sock, number);
         isNew = false;
       }
@@ -244,7 +254,9 @@ export async function startBotForUser(number, isNew = false) {
       }
 
       if (code === 515) {
-        setTimeout(() => { startBotForUser(number, false).catch(() => {}); }, 3000);
+        setTimeout(() => {
+          startBotForUser(number, false).catch(() => {});
+        }, 3000);
         return;
       }
 
@@ -255,7 +267,9 @@ export async function startBotForUser(number, isNew = false) {
         return;
       }
 
-      setTimeout(() => { startBotForUser(number, false).catch(() => {}); }, 3000);
+      setTimeout(() => {
+        startBotForUser(number, false).catch(() => {});
+      }, 3000);
     }
   });
 
@@ -265,12 +279,21 @@ export async function startBotForUser(number, isNew = false) {
 export async function createPairingCode(number) {
   if (!activeSessions.has(number)) await deleteSession(number);
   return new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => { pendingPairings.delete(number); reject(new Error('Pairing timeout.')); }, 90000);
+    const timeout = setTimeout(() => {
+      pendingPairings.delete(number);
+      reject(new Error('Pairing timeout.'));
+    }, 30000);
+
     pendingPairings.set(number, {
       resolve: (c) => { clearTimeout(timeout); resolve(c); },
-      reject: (e) => { clearTimeout(timeout); reject(e); },
+      reject: (e) => { clearTimeout(timeout); reject(e); }
     });
-    startBotForUser(number, true).catch((err) => { clearTimeout(timeout); pendingPairings.delete(number); reject(err); });
+
+    startBotForUser(number, true).catch((err) => {
+      clearTimeout(timeout);
+      pendingPairings.delete(number);
+      reject(err);
+    });
   });
 }
 
@@ -294,7 +317,12 @@ export function getSessionList() {
   const out = [];
   for (const [number, sock] of activeSessions.entries()) {
     const meta = sessionStatus.get(number) || { status: 'unknown' };
-    out.push({ number, name: sock.user?.name || '', status: meta.status, since: meta.since });
+    out.push({
+      number,
+      name: sock.user?.name || '',
+      status: meta.status,
+      since: meta.since
+    });
   }
   return out;
 }
