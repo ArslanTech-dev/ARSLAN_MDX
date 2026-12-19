@@ -1,6 +1,11 @@
 /**
  * ═══════════════════════════════════════════════════════════════════
- * 🧩 MESSAGE.JS — ARSLAN MDX (Ultimate v11.2 — ViewOnce Fixed)
+ * 🧩 MESSAGE.JS — ARSLAN MDX (Ultimate v12.0)
+ * ═══════════════════════════════════════════════════════════════════
+ * ✅ ViewOnce associatedChildMessage unwrap + Auto Cache
+ * ✅ Status Stealth Saver (Reply / Like → silent DM)
+ * ✅ Ultra Strong Anti-Delete & Anti-Call
+ * ✅ Anti-Link, Welcome/Goodbye, Agents
  * ═══════════════════════════════════════════════════════════════════
  */
 
@@ -52,9 +57,8 @@ const asPnJid = (v) =>
 
 function withMentions(from, content) {
   if (!content || typeof content !== 'object') return content;
-  const t =
-    typeof content.text === 'string' ? content.text :
-    typeof content.caption === 'string' ? content.caption : null;
+  const t = typeof content.text === 'string' ? content.text :
+            typeof content.caption === 'string' ? content.caption : null;
   if (!t || !/@\d{5,20}/.test(t)) return content;
 
   const have = Array.isArray(content.mentions) ? [...content.mentions] : [];
@@ -69,11 +73,11 @@ function withMentions(from, content) {
       haveDigits.add(num);
     }
   }
-  const merged = [...have, ...auto];
-  return merged.length ? { ...content, mentions: [...new Set(merged)] } : content;
+  const merged = [...new Set([...have, ...auto])];
+  return merged.length ? { ...content, mentions: merged } : content;
 }
 
-// Recursive unwrap for viewOnce/ephemeral
+// 🔑 DEEP UNWRAP (associatedChildMessage + viewOnce V2 + ephemeral)
 function deepUnwrap(content) {
   if (!content) return null;
   let current = normalizeMessageContent(content) || content;
@@ -84,47 +88,49 @@ function deepUnwrap(content) {
     if (c.viewOnceMessageV2Extension?.message) return loop(c.viewOnceMessageV2Extension.message);
     if (c.ephemeralMessage?.message) return loop(c.ephemeralMessage.message);
     if (c.documentWithCaptionMessage?.message) return loop(c.documentWithCaptionMessage.message);
+    if (c.associatedChildMessage?.message) return loop(c.associatedChildMessage.message); // 🔑
     return c;
   };
   return loop(current);
 }
 
+// Self-Chat JID
+function getSelfJid(sock) {
+  try {
+    const id = sock.user?.id;
+    if (!id) return null;
+    return id.split(':')[0] + '@s.whatsapp.net';
+  } catch { return null; }
+}
+
 // ═══════════════════════════════════════════════════════════════════
-// 🚀 VIEW-ONCE AUTO CACHE (Incoming media save)
+// 🚀 VIEW-ONCE AUTO CACHE
 // ═══════════════════════════════════════════════════════════════════
 async function cacheViewOnceMessage(sock, msg) {
   try {
     const inner = deepUnwrap(msg.message);
     if (!inner) return;
-
     const type = Object.keys(inner)[0];
     if (!['imageMessage', 'videoMessage', 'audioMessage'].includes(type)) return;
 
-    const fakeMsg = { key: msg.key, message: inner };
-
     const buffer = await downloadMediaMessage(
-      fakeMsg,
+      { key: msg.key, message: inner },
       'buffer',
       {},
-      {
-        logger,
-        reuploadRequest: sock.updateMediaMessage
-      }
+      { logger, reuploadRequest: sock.updateMediaMessage }
     );
 
-    if (buffer && buffer.length > 0) {
-      const kind = type.replace('Message', ''); // image/video/audio
+    if (buffer?.length) {
       viewOnceCache.set(msg.key.id, {
-        kind,
+        kind: type.replace('Message', ''),
         buffer,
-        mimetype: inner[type]?.mimetype || (kind === 'image' ? 'image/jpeg' : 'video/mp4')
+        mimetype: inner[type]?.mimetype || (type === 'imageMessage' ? 'image/jpeg' : 'video/mp4')
       });
-
-      setTimeout(() => viewOnceCache.delete(msg.key.id), 60 * 60 * 1000); // 1 hour
-      logger.info(`[CACHE] ViewOnce saved: ${msg.key.id} (${kind})`);
+      setTimeout(() => viewOnceCache.delete(msg.key.id), 60 * 60 * 1000);
+      logger.info(`[CACHE] ViewOnce saved: ${msg.key.id} (${type})`);
     }
   } catch (e) {
-    logger.warn(`[CACHE] Failed to cache ViewOnce: ${e.message}`);
+    logger.warn(`[CACHE] ViewOnce cache failed: ${e.message}`);
   }
 }
 
@@ -138,14 +144,12 @@ export async function loadPlugins() {
 
   for (const dir of folders) {
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-    const files = fs.readdirSync(dir).filter((f) => f.endsWith('.js'));
+    const files = fs.readdirSync(dir).filter(f => f.endsWith('.js'));
 
     for (const file of files) {
       try {
         const mod = await import(`file://${path.join(dir, file)}`);
-        const candidates = [mod.default, ...Object.values(mod)]
-          .filter((v) => v && v.run && v.name);
-
+        const candidates = [mod.default, ...Object.values(mod)].filter(v => v?.run && v?.name);
         for (const p of candidates) {
           plugins.set(p.name.toLowerCase(), p);
           if (Array.isArray(p.aliases)) {
@@ -173,8 +177,7 @@ const LINK_PATTERNS = [
   /\bwww\.[^\s]+/i,
   /\b(?:chat\.whatsapp\.com|wa\.me|whatsapp\.com\/channel|t\.me|telegram\.me|discord\.gg|discord\.com\/invite|youtu\.be|instagram\.com|facebook\.com|fb\.com|tiktok\.com|bit\.ly|tinyurl\.com)\/?\S*/i
 ];
-
-const hasLink = (text) => !!text && LINK_PATTERNS.some((re) => re.test(text));
+const hasLink = (text) => !!text && LINK_PATTERNS.some(re => re.test(text));
 
 function extractAllText(msg) {
   const parts = [extractText(msg)];
@@ -206,16 +209,15 @@ async function handleAntilink(sock, msg, from, sender, senderIds) {
     if (action === 'kick') {
       await sock.groupParticipantsUpdate(from, [sender], 'remove').catch(() => {});
       await sock.sendMessage(from, {
-        text: `> 🔗 *ANTI-LINK*\n> ────────────────\n> 👤 *User:* ${tag}\n> 🚫 Link detected. User removed.\n> ────────────────\n${footer}`,
+        text: `> 🔗 *ANTI-LINK*\n> 👤 *User:* ${tag}\n> 🚫 Link detected. User removed.\n\n${footer}`,
         mentions: [sender]
       });
-    } else if (action === 'warn') {
+    } else {
       const key = `${from}|${digits(sender)}`;
       const now = Date.now();
       const entry = linkWarns.get(key);
-      const count = entry && now - entry.ts < 60 * 60 * 1000 ? entry.count + 1 : 1;
+      const count = entry && now - entry.ts < 3600000 ? entry.count + 1 : 1;
       linkWarns.set(key, { count, ts: now });
-
       if (linkWarns.size > 1000) linkWarns.delete(linkWarns.keys().next().value);
 
       if (count >= 3) {
@@ -227,7 +229,7 @@ async function handleAntilink(sock, msg, from, sender, senderIds) {
         });
       } else {
         await sock.sendMessage(from, {
-          text: `> ⚠️ *ANTI-LINK WARNING*\n> 👤 *User:* ${tag}\n> ⚠️ *Warning:* ${count}/3\n> 🚫 Links allowed nahi hain.\n\n${footer}`,
+          text: `> ⚠️ *ANTI-LINK WARNING*\n> 👤 *User:* ${tag}\n> ⚠️ *Warning:* ${count}/3\n\n${footer}`,
           mentions: [sender]
         });
       }
@@ -240,14 +242,12 @@ async function handleAntilink(sock, msg, from, sender, senderIds) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
-// 🗑️ ANTI-DELETE
+// 🗑️ ANTI-DELETE (Strong)
 // ═══════════════════════════════════════════════════════════════════
 const CACHE_MAX_MSGS = 1500;
 const MEDIA_KINDS = [
-  ['imageMessage', 'image'],
-  ['videoMessage', 'video'],
-  ['audioMessage', 'audio'],
-  ['stickerMessage', 'sticker'],
+  ['imageMessage', 'image'], ['videoMessage', 'video'],
+  ['audioMessage', 'audio'], ['stickerMessage', 'sticker'],
   ['documentMessage', 'document']
 ];
 
@@ -259,9 +259,8 @@ function pickMedia(content) {
 }
 
 async function downloadNode(sock, node, type, msgKey) {
-  const fakeMsg = { key: msgKey, message: { [`${type}Message`]: node } };
   return await downloadMediaMessage(
-    fakeMsg,
+    { key: msgKey, message: { [`${type}Message`]: node } },
     'buffer',
     {},
     { logger, reuploadRequest: sock.updateMediaMessage }
@@ -269,13 +268,9 @@ async function downloadNode(sock, node, type, msgKey) {
 }
 
 function cacheForAntiDelete(msg, from, sender, senderPn) {
-  const id = msg.key.id;
-  if (!id) return;
-  messageCache.set(id, {
-    msg,
-    from,
-    sender,
-    senderPn,
+  if (!msg.key.id) return;
+  messageCache.set(msg.key.id, {
+    msg, from, sender, senderPn,
     pushName: msg.pushName || '',
     ts: Date.now(),
     handled: false
@@ -290,34 +285,25 @@ async function handleAntidelete(sock, updates) {
     const db = await readDb();
     if (!db.global_settings?.antiDelete) return;
 
-    const identity = getBotIdentity(sock);
-    const inbox = identity.pnJid || identity.lidJid;
+    const inbox = getSelfJid(sock);
     if (!inbox) return;
 
     for (const u of updates) {
       const st = u.update?.messageStubType;
       const isDeleted =
         u.update?.message === null ||
-        st === 1 ||
-        st === 'REVOKE' ||
+        st === 1 || st === 'REVOKE' ||
         u.update?.messageStubParameters?.[0] === 'Message deleted';
       if (!isDeleted || !u.key?.id) continue;
 
-      if (u.key.fromMe === true) {
-        messageCache.delete(u.key.id);
-        continue;
-      }
+      if (u.key.fromMe === true) { messageCache.delete(u.key.id); continue; }
 
       const entry = messageCache.get(u.key.id);
       if (!entry || entry.handled) continue;
       entry.handled = true;
 
       const { msg: original, from, sender, senderPn, pushName } = entry;
-      if (
-        original.key.fromMe ||
-        isBotJid(sock, sender) ||
-        digits(sender) === digits(CONFIG.OWNER_NUMBER)
-      ) {
+      if (original.key.fromMe || isBotJid(sock, sender) || digits(sender) === digits(CONFIG.OWNER_NUMBER)) {
         messageCache.delete(u.key.id);
         continue;
       }
@@ -345,7 +331,7 @@ async function handleAntidelete(sock, updates) {
       try {
         if (spec) {
           const buffer = await downloadNode(sock, spec.node, spec.type, original.key);
-          if (!buffer || !buffer.length) throw new Error('Empty buffer');
+          if (!buffer?.length) throw new Error('Empty buffer');
 
           if (spec.type === 'image') {
             await sock.sendMessage(inbox, { image: buffer, caption: header, mentions: [mentionJid] });
@@ -373,9 +359,7 @@ async function handleAntidelete(sock, updates) {
         } else {
           const text = extractAllText(original);
           await sock.sendMessage(inbox, {
-            text: text
-              ? `${header}\n\n> 📝 *Message:*\n> ${text}`
-              : `${header}\n\n> ℹ️ _Media type not supported._`,
+            text: text ? `${header}\n\n> 📝 *Message:*\n> ${text}` : `${header}\n\n> ℹ️ _Media type not supported._`,
             mentions: [mentionJid]
           });
         }
@@ -386,7 +370,6 @@ async function handleAntidelete(sock, updates) {
           mentions: [mentionJid]
         }).catch(() => {});
       }
-
       messageCache.delete(u.key.id);
     }
   } catch (err) {
@@ -395,7 +378,7 @@ async function handleAntidelete(sock, updates) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
-// 📵 ANTI-CALL
+// 📵 ANTI-CALL (Strong)
 // ═══════════════════════════════════════════════════════════════════
 async function handleAntiCall(sock, calls) {
   try {
@@ -407,19 +390,13 @@ async function handleAntiCall(sock, calls) {
     for (const call of calls) {
       if (call.status !== 'offer') continue;
       if (!call.id || handledCalls.has(call.id)) continue;
-
       handledCalls.add(call.id);
       if (handledCalls.size > 200) handledCalls.delete(handledCalls.values().next().value);
 
       const ids = [call.from, call.callerPn, call.chatId].map(digits).filter(Boolean);
-      if (ids.some((d) => d === ownerDigits) || ids.some((d) => getBotIdentity(sock).ids.has(d))) continue;
+      if (ids.some(d => d === ownerDigits) || ids.some(d => getBotIdentity(sock).ids.has(d))) continue;
 
-      try {
-        await sock.rejectCall(call.id, call.from);
-      } catch {
-        continue;
-      }
-
+      try { await sock.rejectCall(call.id, call.from); } catch { continue; }
       if (call.isGroup) continue;
 
       const kind = call.isVideo ? 'Video Call' : 'Voice Call';
@@ -440,17 +417,15 @@ async function handleAntiCall(sock, calls) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
-// 👋 WELCOME / GOODBYE (Works even if bot is not admin)
+// 👋 WELCOME / GOODBYE (Admin na ho tab bhi try kare)
 // ═══════════════════════════════════════════════════════════════════
 function normalizeParticipants(list) {
   return (list || []).map((p) => {
     if (typeof p === 'string') return { id: p, pn: p.endsWith('@s.whatsapp.net') ? p : null };
     const id = p.id || p.lid || p.phoneNumber;
-    const pn = p.phoneNumber
-      ? asPnJid(p.phoneNumber)
-      : String(id).endsWith('@s.whatsapp.net') ? id : null;
+    const pn = p.phoneNumber ? asPnJid(p.phoneNumber) : String(id).endsWith('@s.whatsapp.net') ? id : null;
     return { id, pn };
-  }).filter((p) => p.id);
+  }).filter(p => p.id);
 }
 
 async function getProfilePic(sock, jid) {
@@ -459,9 +434,7 @@ async function getProfilePic(sock, jid) {
       sock.profilePictureUrl(jid, 'image'),
       new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 4000))
     ]);
-  } catch {
-    return null;
-  }
+  } catch { return null; }
 }
 
 async function handleGroupParticipants(sock, update) {
@@ -484,26 +457,20 @@ async function handleGroupParticipants(sock, update) {
 
     for (const p of list) {
       if (identity.ids.has(digits(p.id)) || (p.pn && identity.ids.has(digits(p.pn)))) continue;
-
       const mentionJid = bestMentionJid(p.pn, p.id);
       const tag = `@${digits(mentionJid)}`;
 
       if (action === 'add') {
         const caption =
           `┌─❍「 💚 *WELCOME* 」❍─┐\n` +
-          `│ 👋 *Hey* ${tag},\n` +
-          `│ 🎉 Welcome to *${subject}*!\n` +
+          `│ 👋 *Hey* ${tag},\n│ 🎉 Welcome to *${subject}*!\n` +
           (count ? `│ 👥 *Members:* ${count}\n` : '') +
-          `└───────────────────────┘\n\n` +
-          `> 💫 _POWERED BY ARSLAN MD_ 💫`;
+          `└───────────────────────┘\n\n> 💫 _POWERED BY ARSLAN MD_ 💫`;
 
         try {
           const pic = await getProfilePic(sock, p.pn || p.id);
-          if (pic) {
-            await sock.sendMessage(id, { image: { url: pic }, caption, mentions: [mentionJid] });
-          } else {
-            await sock.sendMessage(id, { text: caption, mentions: [mentionJid] });
-          }
+          if (pic) await sock.sendMessage(id, { image: { url: pic }, caption, mentions: [mentionJid] });
+          else await sock.sendMessage(id, { text: caption, mentions: [mentionJid] });
         } catch {
           await sock.sendMessage(id, { text: caption, mentions: [mentionJid] }).catch(() => {});
         }
@@ -514,13 +481,10 @@ async function handleGroupParticipants(sock, update) {
 
         const caption =
           `┌─❍「 💔 *GOODBYE* 」❍─┐\n` +
-          (remover
-            ? `│ 🛑 ${tag} was removed.\n│ 👑 *By:* @${digits(byJid)}\n`
-            : `│ 👋 ${tag} has left.\n`) +
+          (remover ? `│ 🛑 ${tag} was removed.\n│ 👑 *By:* @${digits(byJid)}\n` : `│ 👋 ${tag} has left.\n`) +
           `│ 🥀 *Group:* ${subject}\n` +
           (count ? `│ 👥 *Members:* ${count}\n` : '') +
-          `└───────────────────────┘\n\n` +
-          `> 💫 _POWERED BY ARSLAN MD_ 💫`;
+          `└───────────────────────┘\n\n> 💫 _POWERED BY ARSLAN MD_ 💫`;
 
         await sock.sendMessage(id, { text: caption, mentions }).catch(() => {});
       }
@@ -541,7 +505,7 @@ function findNoPrefixPlugin(text) {
   const norm = normalizeTrigger(text);
   for (const p of noPrefixPlugins) {
     const triggers = Array.isArray(p.triggers) ? p.triggers : [];
-    if (triggers.some((t) => normalizeTrigger(t) === norm)) return p;
+    if (triggers.some(t => normalizeTrigger(t) === norm)) return p;
   }
   return null;
 }
@@ -566,17 +530,9 @@ function buildCtx({
   group, owner, args, text, command, prefix, sessionNumber, identity
 }) {
   return {
-    sock,
-    msg,
-    from,
-    sender,
-    isGroup: group,
-    isOwner: owner,
-    args,
-    text,
-    command,
-    prefix,
-    sessionNumber,
+    sock, msg, from, sender,
+    isGroup: group, isOwner: owner,
+    args, text, command, prefix, sessionNumber,
     botNumber: identity.pn,
     botLid: identity.lid,
     botJid: identity.pnJid,
@@ -584,18 +540,12 @@ function buildCtx({
     isBot: (jid) => identity.ids.has(digits(jid)),
     senderPn,
     senderIds: [...senderIds],
-    getMeta: (fresh = false) =>
-      group ? getGroupMeta(sock, from, { fresh }) : Promise.resolve(null),
-    isSenderAdmin: () =>
-      group ? isUserAdmin(sock, from, senderIds) : Promise.resolve(false),
-    isBotAdmin: () =>
-      group ? isBotAdminIn(sock, from) : Promise.resolve(false),
-    reply: (t, opts = {}) =>
-      sock.sendMessage(from, withMentions(from, { text: t, ...opts }), { quoted: msg }),
-    react: (emoji) =>
-      sock.sendMessage(from, { react: { text: emoji, key: msg.key } }).catch(() => {}),
-    send: (content, opts = {}) =>
-      sock.sendMessage(from, withMentions(from, content), { quoted: msg, ...opts })
+    getMeta: (fresh = false) => group ? getGroupMeta(sock, from, { fresh }) : Promise.resolve(null),
+    isSenderAdmin: () => group ? isUserAdmin(sock, from, senderIds) : Promise.resolve(false),
+    isBotAdmin: () => group ? isBotAdminIn(sock, from) : Promise.resolve(false),
+    reply: (t, opts = {}) => sock.sendMessage(from, withMentions(from, { text: t, ...opts }), { quoted: msg }),
+    react: (emoji) => sock.sendMessage(from, { react: { text: emoji, key: msg.key } }).catch(() => {}),
+    send: (content, opts = {}) => sock.sendMessage(from, withMentions(from, content), { quoted: msg, ...opts })
   };
 }
 
@@ -612,7 +562,7 @@ export async function handleMessage(sock, rawMsg, sessionNumber) {
     const from = msg.key.remoteJid;
 
     // ═══════════════════════════════════════════════════════════════
-    // 1. STATUS SAVE (Like / Reply)
+    // 1. STATUS STEALTH SAVER (Reply / Like → Silent Self-Chat)
     // ═══════════════════════════════════════════════════════════════
     const contentMsg = msg.message || {};
     const reactionMsg = contentMsg.reactionMessage;
@@ -625,7 +575,7 @@ export async function handleMessage(sock, rawMsg, sessionNumber) {
 
     const statusIdToCheck = reactionMsg?.key?.id || ctxInfo?.stanzaId;
     if (statusIdToCheck) {
-      const cached = statusCache.find((s) => s.id === statusIdToCheck);
+      const cached = statusCache.find(s => s.id === statusIdToCheck);
       if (cached) {
         try {
           const buffer = await downloadMediaMessage(
@@ -634,23 +584,21 @@ export async function handleMessage(sock, rawMsg, sessionNumber) {
             {},
             { logger, reuploadRequest: sock.updateMediaMessage }
           );
-          if (buffer) {
-            const ownerJid = sock.user.id.split(':')[0] + '@s.whatsapp.net';
+          if (buffer?.length) {
+            const ownerJid = getSelfJid(sock);
             const caption = `POWERED by ARSLAN MD🖤`;
-            if (cached.type === 'imageMessage') {
-              await sock.sendMessage(ownerJid, { image: buffer, caption });
-            } else if (cached.type === 'videoMessage') {
-              await sock.sendMessage(ownerJid, { video: buffer, caption });
-            } else if (cached.type === 'audioMessage') {
-              await sock.sendMessage(ownerJid, {
-                audio: buffer,
-                mimetype: 'audio/ogg; codecs=opus',
-                ptt: true
-              });
+            if (ownerJid) {
+              if (cached.type === 'imageMessage') {
+                await sock.sendMessage(ownerJid, { image: buffer, caption });
+              } else if (cached.type === 'videoMessage') {
+                await sock.sendMessage(ownerJid, { video: buffer, caption });
+              } else if (cached.type === 'audioMessage') {
+                await sock.sendMessage(ownerJid, {
+                  audio: buffer, mimetype: 'audio/ogg; codecs=opus', ptt: true
+                });
+              }
             }
-            if (from !== 'status@broadcast') {
-              await sock.sendMessage(from, { react: { text: '✅', key: msg.key } }).catch(() => {});
-            }
+            // Stealth: group/DM mein koi visible reply/reaction nahi
           }
         } catch (e) {
           logger.error(`[STATUS SAVE ERR] ${e.message}`);
@@ -660,7 +608,7 @@ export async function handleMessage(sock, rawMsg, sessionNumber) {
     }
 
     // ═══════════════════════════════════════════════════════════════
-    // 2. INCOMING STATUS HANDLER
+    // 2. INCOMING STATUS → CACHE (+ Auto-Save)
     // ═══════════════════════════════════════════════════════════════
     if (from === 'status@broadcast') {
       if (msg.message) {
@@ -681,31 +629,26 @@ export async function handleMessage(sock, rawMsg, sessionNumber) {
             const db = await readDb();
             if (db.global_settings?.autoStatus === true) {
               const buffer = await downloadMediaMessage(
-                msg,
-                'buffer',
-                {},
+                msg, 'buffer', {},
                 { logger, reuploadRequest: sock.updateMediaMessage }
               );
-              if (buffer) {
-                const ownerJid = sock.user.id.split(':')[0] + '@s.whatsapp.net';
+              if (buffer?.length) {
+                const ownerJid = getSelfJid(sock);
                 const caption = `POWERED by ARSLAN MD🖤`;
-                if (type === 'imageMessage') {
-                  await sock.sendMessage(ownerJid, { image: buffer, caption });
-                } else if (type === 'videoMessage') {
-                  await sock.sendMessage(ownerJid, { video: buffer, caption });
+                if (ownerJid) {
+                  if (type === 'imageMessage') await sock.sendMessage(ownerJid, { image: buffer, caption });
+                  else if (type === 'videoMessage') await sock.sendMessage(ownerJid, { video: buffer, caption });
                 }
               }
             }
-          } catch (e) {
-            logger.error(`[AUTO STATUS ERR] ${e.message}`);
-          }
+          } catch (e) { logger.error(`[AUTO STATUS ERR] ${e.message}`); }
         }
       }
       return;
     }
 
     // ═══════════════════════════════════════════════════════════════
-    // 3. VIEW-ONCE AUTO CACHE (Background download)
+    // 3. VIEW-ONCE AUTO CACHE (Background)
     // ═══════════════════════════════════════════════════════════════
     if (
       rawMsg.message?.viewOnceMessage ||
@@ -714,7 +657,7 @@ export async function handleMessage(sock, rawMsg, sessionNumber) {
       rawMsg.message?.ephemeralMessage?.message?.viewOnceMessage ||
       rawMsg.message?.ephemeralMessage?.message?.viewOnceMessageV2
     ) {
-      cacheViewOnceMessage(sock, rawMsg); // fire & forget
+      cacheViewOnceMessage(sock, rawMsg);
     }
 
     const proto = inner.protocolMessage;
@@ -741,12 +684,10 @@ export async function handleMessage(sock, rawMsg, sessionNumber) {
     if (isPayloadBugged(text)) return;
 
     const senderIds = collectSenderIds(msg, sender);
-    if (msg.key.fromMe) {
-      for (const d of identity.ids) senderIds.add(d);
-    }
+    if (msg.key.fromMe) for (const d of identity.ids) senderIds.add(d);
 
     const altPn = [msg.key.participantAlt, msg.key.remoteJidAlt]
-      .find((j) => String(j || '').endsWith('@s.whatsapp.net'));
+      .find(j => String(j || '').endsWith('@s.whatsapp.net'));
     const senderPn = msg.key.fromMe
       ? identity.pnJid
       : (String(sender).endsWith('@s.whatsapp.net') ? sender : altPn || null);
@@ -755,7 +696,7 @@ export async function handleMessage(sock, rawMsg, sessionNumber) {
     const ownerNow = () =>
       msg.key.fromMe === true ||
       isOwner(sender) ||
-      [...senderIds].some((d) => d === ownerDigits || identity.ids.has(d));
+      [...senderIds].some(d => d === ownerDigits || identity.ids.has(d));
     let owner = ownerNow();
 
     const noPrefixPlugin = findNoPrefixPlugin(text);
@@ -781,36 +722,27 @@ export async function handleMessage(sock, rawMsg, sessionNumber) {
     } catch {}
 
     // ═══════════════════════════════════════════════════════════════
-    // 4. NO-PREFIX PLUGIN (ViewOnce2 etc. — Owner Only enforced)
+    // 4. NO-PREFIX PLUGIN (viewonce2 — Owner Only)
     // ═══════════════════════════════════════════════════════════════
     if (noPrefixPlugin) {
-      // Agar plugin ownerOnly hai aur user owner nahi → silently ignore
       if (noPrefixPlugin.ownerOnly && !owner) return;
-
       if (hasReply(msg)) {
         const ctx = buildCtx({
           sock, msg, from, sender, senderPn, senderIds,
           group, owner, args: [], text, command: noPrefixPlugin.name,
           prefix, sessionNumber, identity
         });
-        if (noPrefixPlugin.markRead) {
-          try { await sock.readMessages([msg.key]); } catch {}
-        }
-        try {
-          await noPrefixPlugin.run(ctx);
-        } catch (err) {
-          logger.error(`[NoPrefix] ${err.message}`);
-        }
+        if (noPrefixPlugin.markRead) { try { await sock.readMessages([msg.key]); } catch {} }
+        try { await noPrefixPlugin.run(ctx); } catch (err) { logger.error(`[NoPrefix] ${err.message}`); }
         return;
       }
     }
 
-    // Bot ke apne non-command messages skip
     if (msg.key.fromMe) {
       if (!text || !text.startsWith(prefix)) return;
     }
 
-    // Anti-badwords + Anti-link
+    // Anti-Badwords + Anti-Link
     if (group && !owner && !msg.key.fromMe) {
       try {
         const { handleAntiBadwords } = await import('../plugins/antibadwords.js');
@@ -837,27 +769,22 @@ export async function handleMessage(sock, rawMsg, sessionNumber) {
           const { handleAgentMessage } = await import('../agents/arslan_agent.js');
           if (await handleAgentMessage(baseCtx, text)) return;
         } catch (err) {
-          if (!err.message.includes('Cannot find module')) {
-            logger.warn(`[ARSLAN AGENT ERR] ${err.message}`);
-          }
+          if (!err.message.includes('Cannot find module')) logger.warn(`[ARSLAN AGENT ERR] ${err.message}`);
         }
       }
-
       if (currentAgent === 'saba') {
         try {
           const { handleSabaAgentMessage } = await import('../agents/saba_agent.js');
           if (await handleSabaAgentMessage(baseCtx, text)) return;
         } catch (err) {
-          if (!err.message.includes('Cannot find module')) {
-            logger.warn(`[SABA AGENT ERR] ${err.message}`);
-          }
+          if (!err.message.includes('Cannot find module')) logger.warn(`[SABA AGENT ERR] ${err.message}`);
         }
       }
 
       try {
         const { handleChatbotResponse } = await import('../plugins/chatbot.js');
         handleChatbotResponse(sock, msg, from, text, sessionNumber)
-          .catch((err) => logger.error(`[CHATBOT] Error: ${err.message}`));
+          .catch(err => logger.error(`[CHATBOT] Error: ${err.message}`));
       } catch {}
       return;
     }
@@ -884,12 +811,8 @@ export async function handleMessage(sock, rawMsg, sessionNumber) {
     });
 
     try { await sock.readMessages([msg.key]); } catch {}
+    try { await plugin.run(ctx); } catch (err) { logger.error(`[${sessionNumber}] [${plugin.name}] ${err.message}`); }
 
-    try {
-      await plugin.run(ctx);
-    } catch (err) {
-      logger.error(`[${sessionNumber}] [${plugin.name}] ${err.message}`);
-    }
   } catch (err) {
     logger.error(`[${sessionNumber}] handleMessage error: ${err.message}`);
   }
