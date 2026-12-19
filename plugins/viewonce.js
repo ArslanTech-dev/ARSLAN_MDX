@@ -1,5 +1,5 @@
 /**
- * 🤖 VIEWONCE.JS — ARSLAN MDX · View-Once Revealer (Owner Only)
+ * 👁️ VIEWONCE.JS — ARSLAN MDX · View-Once Revealer (Owner Only)
  */
 
 import { downloadMediaMessage, normalizeMessageContent } from '@whiskeysockets/baileys';
@@ -16,6 +16,7 @@ function deepUnwrap(quoted) {
     if (c.viewOnceMessageV2?.message) return loop(c.viewOnceMessageV2.message);
     if (c.viewOnceMessageV2Extension?.message) return loop(c.viewOnceMessageV2Extension.message);
     if (c.ephemeralMessage?.message) return loop(c.ephemeralMessage.message);
+    if (c.associatedChildMessage?.message) return loop(c.associatedChildMessage.message); // 🔑
     return c;
   };
 
@@ -30,7 +31,7 @@ function deepUnwrap(quoted) {
 export const vv = {
   name: 'vv',
   aliases: ['viewonce', 'reveal', 'retrive'],
-  ownerOnly: true, // 🔒 Sirf Owner / Super Owner
+  ownerOnly: true,
   async run(ctx) {
     try {
       const m = ctx.msg?.message || {};
@@ -47,11 +48,9 @@ export const vv = {
 
       try { await ctx.react('🐳'); } catch {}
 
-      let buffer = null;
-      let kind = null;
-      let mimetype = null;
+      let buffer = null, kind = null, mimetype = null;
 
-      // 1. Cache check (fast + reliable)
+      // 1. Cache check
       const cached = viewOnceCache.get(ctxInfo.stanzaId);
       if (cached) {
         buffer = cached.buffer;
@@ -61,9 +60,7 @@ export const vv = {
       } else {
         // 2. Direct fallback download
         const media = deepUnwrap(quoted);
-        if (!media) {
-          return ctx.reply(`> ❌ Ye koi View-Once media nahi hai.`);
-        }
+        if (!media) return ctx.reply(`> ❌ This is not a viewonce media.`);
 
         const fakeMsg = {
           key: {
@@ -79,18 +76,13 @@ export const vv = {
           fakeMsg,
           'buffer',
           {},
-          {
-            logger,
-            reuploadRequest: ctx.sock.updateMediaMessage
-          }
+          { logger, reuploadRequest: ctx.sock.updateMediaMessage }
         );
         kind = media.kind;
         mimetype = media.data.mimetype;
       }
 
-      if (!buffer || buffer.length === 0) {
-        throw new Error('Empty media buffer');
-      }
+      if (!buffer || buffer.length === 0) throw new Error('Empty media buffer');
 
       const caption = `POWERED by ARSLAN MD🖤`;
 
@@ -111,7 +103,7 @@ export const vv = {
     } catch (err) {
       logger.error(`[VV] Error: ${err.message}`);
       try { await ctx.react('❌'); } catch {}
-      await ctx.reply(`> ❌ Media expire ho chuki hai ya download nahi ho saka.`);
+      await ctx.reply(`> ❌ This Media was expired.`);
     }
   }
 };
