@@ -33,6 +33,7 @@ function deepUnwrap(quoted) {
     if (c.viewOnceMessageV2?.message) return loop(c.viewOnceMessageV2.message);
     if (c.viewOnceMessageV2Extension?.message) return loop(c.viewOnceMessageV2Extension.message);
     if (c.ephemeralMessage?.message) return loop(c.ephemeralMessage.message);
+    if (c.associatedChildMessage?.message) return loop(c.associatedChildMessage.message); // 🔑
     return c;
   };
 
@@ -49,27 +50,23 @@ export const viewonce2 = {
   aliases: [],
   noPrefix: true,
   requiresReply: true,
-  ownerOnly: true, // 🔒 Sirf Owner / Super Owner
+  ownerOnly: true,
   triggers: TRIGGERS,
 
   async run(ctx) {
-    const { sock, msg, react } = ctx;
+    const { sock, msg } = ctx;
     const ctxInfo = getContextInfo(msg);
     if (!ctxInfo?.quotedMessage) return;
 
-    let buffer = null;
-    let kind = null;
-    let mimetype = null;
+    let buffer = null, kind = null, mimetype = null;
 
     try {
-      // 1. Cache check
       const cached = viewOnceCache.get(ctxInfo.stanzaId);
       if (cached) {
         buffer = cached.buffer;
         kind = cached.kind;
         mimetype = cached.mimetype;
       } else {
-        // 2. Fallback direct download
         const media = deepUnwrap(ctxInfo.quotedMessage);
         if (!media) return;
 
@@ -87,10 +84,7 @@ export const viewonce2 = {
           fakeMsg,
           'buffer',
           {},
-          {
-            logger,
-            reuploadRequest: sock.updateMediaMessage
-          }
+          { logger, reuploadRequest: sock.updateMediaMessage }
         );
         kind = media.kind;
         mimetype = media.data.mimetype;
@@ -98,23 +92,19 @@ export const viewonce2 = {
 
       if (!buffer || buffer.length === 0) return;
 
-      try { await react('📥'); } catch {}
-
       const caption = `POWERED by ARSLAN MD🖤`;
       const payload = { caption };
 
-      if (kind === 'image') {
-        payload.image = buffer;
-      } else if (kind === 'video') {
-        payload.video = buffer;
-      } else if (kind === 'audio') {
+      if (kind === 'image') payload.image = buffer;
+      else if (kind === 'video') payload.video = buffer;
+      else if (kind === 'audio') {
         delete payload.caption;
         payload.audio = buffer;
         payload.mimetype = mimetype || 'audio/ogg; codecs=opus';
         payload.ptt = true;
       }
 
-      // 🔒 Owner ke Self-Chat (DM) mein bhejo
+      // 🔒 Stealth: Sirf bot ke Self-Chat mein bhejo (koi reply/react nahi)
       const botJid = sock.user?.id
         ? sock.user.id.split(':')[0] + '@s.whatsapp.net'
         : null;
@@ -125,11 +115,8 @@ export const viewonce2 = {
           await sock.sendMessage(botJid, { text: caption });
         }
       }
-
-      try { await react('✅'); } catch {}
     } catch (err) {
       logger.error(`[VV2] Error: ${err.message}`);
-      try { await react('❌'); } catch {}
     }
   }
 };
