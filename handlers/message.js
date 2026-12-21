@@ -1,11 +1,12 @@
 /**
  * ═══════════════════════════════════════════════════════════════════
- * 🧩 MESSAGE.JS — ARSLAN MDX (Ultimate v12.0)
+ * 🧩 MESSAGE.JS — ARSLAN MDX (Ultimate v13.0)
  * ═══════════════════════════════════════════════════════════════════
- * ✅ ViewOnce associatedChildMessage unwrap + Auto Cache
- * ✅ Status Stealth Saver (Reply / Like → silent DM)
- * ✅ Ultra Strong Anti-Delete & Anti-Call
- * ✅ Anti-Link, Welcome/Goodbye, Agents
+ * ✅ Auto Welcome/Goodbye BY DEFAULT ON (even if bot is not admin)
+ * ✅ ViewOnce arrival cache via lib/viewonce.js
+ * ✅ Status Stealth Saver (silent Self-Chat)
+ * ✅ Ultra Strong Anti-Delete + Anti-Call + Anti-Link
+ * ✅ Mention auto-fix + Agents + Chatbot
  * ═══════════════════════════════════════════════════════════════════
  */
 
@@ -17,11 +18,15 @@ import {
   downloadContentFromMessage,
   normalizeMessageContent
 } from '@whiskeysockets/baileys';
+
 import { CONFIG } from '../config.js';
 import { extractText, isGroup, isOwner, getSender, nowTime } from '../utils/helper.js';
 import { getGroupSettings, readDb } from '../utils/database.js';
 import { isPayloadBugged } from '../utils/antibugEngine.js';
 import { isSpamming } from '../utils/antispamEngine.js';
+import { handleAntiBadwords } from '../plugins/antibadwords.js';
+import { handleChatbotResponse } from '../plugins/chatbot.js';
+import { captureIncoming } from '../lib/viewonce.js';
 import {
   digits, isLidJid, getBotIdentity, isBotJid, participantIds, findParticipant,
   collectSenderIds, getGroupMeta, getCachedMeta, invalidateGroupMeta,
@@ -42,13 +47,15 @@ const noPrefixPlugins = [];
 let loaded = false;
 
 // ─── CACHE SYSTEMS ───
-export const viewOnceCache = new Map();
+export const viewOnceCache = new Map(); // legacy export (lib/viewonce.js handles real cache)
 export const statusCache = [];
 const messageCache = new Map();
 const handledCalls = new Set();
 const linkWarns = new Map();
 
-// ─── HELPERS ───
+// ═══════════════════════════════════════════════════════════════════
+// 🛠️ SMALL HELPERS
+// ═══════════════════════════════════════════════════════════════════
 const toNum = (t) =>
   t && typeof t === 'object' && typeof t.toNumber === 'function' ? t.toNumber() : Number(t);
 
@@ -64,7 +71,7 @@ function withMentions(from, content) {
   const have = Array.isArray(content.mentions) ? [...content.mentions] : [];
   const haveDigits = new Set(have.map(digits));
   const auto = autoMentions(t, isGroup(from) ? getCachedMeta(from) : null)
-    .filter((j) => !haveDigits.has(digits(j)));
+    .filter(j => !haveDigits.has(digits(j)));
 
   for (const m of t.matchAll(/@(\d{5,20})/g)) {
     const num = m[1];
@@ -77,18 +84,18 @@ function withMentions(from, content) {
   return merged.length ? { ...content, mentions: merged } : content;
 }
 
-// 🔑 DEEP UNWRAP (associatedChildMessage + viewOnce V2 + ephemeral)
+// 🔑 Deep unwrap including associatedChildMessage
 function deepUnwrap(content) {
   if (!content) return null;
   let current = normalizeMessageContent(content) || content;
   const loop = (c) => {
     if (!c) return c;
+    if (c.associatedChildMessage?.message) return loop(c.associatedChildMessage.message);
+    if (c.ephemeralMessage?.message) return loop(c.ephemeralMessage.message);
     if (c.viewOnceMessage?.message) return loop(c.viewOnceMessage.message);
     if (c.viewOnceMessageV2?.message) return loop(c.viewOnceMessageV2.message);
     if (c.viewOnceMessageV2Extension?.message) return loop(c.viewOnceMessageV2Extension.message);
-    if (c.ephemeralMessage?.message) return loop(c.ephemeralMessage.message);
     if (c.documentWithCaptionMessage?.message) return loop(c.documentWithCaptionMessage.message);
-    if (c.associatedChildMessage?.message) return loop(c.associatedChildMessage.message); // 🔑
     return c;
   };
   return loop(current);
@@ -101,37 +108,6 @@ function getSelfJid(sock) {
     if (!id) return null;
     return id.split(':')[0] + '@s.whatsapp.net';
   } catch { return null; }
-}
-
-// ═══════════════════════════════════════════════════════════════════
-// 🚀 VIEW-ONCE AUTO CACHE
-// ═══════════════════════════════════════════════════════════════════
-async function cacheViewOnceMessage(sock, msg) {
-  try {
-    const inner = deepUnwrap(msg.message);
-    if (!inner) return;
-    const type = Object.keys(inner)[0];
-    if (!['imageMessage', 'videoMessage', 'audioMessage'].includes(type)) return;
-
-    const buffer = await downloadMediaMessage(
-      { key: msg.key, message: inner },
-      'buffer',
-      {},
-      { logger, reuploadRequest: sock.updateMediaMessage }
-    );
-
-    if (buffer?.length) {
-      viewOnceCache.set(msg.key.id, {
-        kind: type.replace('Message', ''),
-        buffer,
-        mimetype: inner[type]?.mimetype || (type === 'imageMessage' ? 'image/jpeg' : 'video/mp4')
-      });
-      setTimeout(() => viewOnceCache.delete(msg.key.id), 60 * 60 * 1000);
-      logger.info(`[CACHE] ViewOnce saved: ${msg.key.id} (${type})`);
-    }
-  } catch (e) {
-    logger.warn(`[CACHE] ViewOnce cache failed: ${e.message}`);
-  }
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -194,8 +170,8 @@ function extractAllText(msg) {
 
 async function handleAntilink(sock, msg, from, sender, senderIds) {
   try {
-    const settings = await getGroupSettings(from);
-    if (!settings.antilink) return false;
+    const settings = await getGroupSettings(from).catch(() => ({}));
+    if (!settings?.antilink) return false;
     if (!hasLink(extractAllText(msg))) return false;
     if (await isUserAdmin(sock, from, senderIds)) return false;
     if (!(await isBotAdminIn(sock, from))) return false;
@@ -204,12 +180,11 @@ async function handleAntilink(sock, msg, from, sender, senderIds) {
 
     const action = settings.antilink_action || 'warn';
     const tag = `@${digits(sender)}`;
-    const footer = `> 💫 _POWERED BY ARSLAN MD_ 💫`;
 
     if (action === 'kick') {
       await sock.groupParticipantsUpdate(from, [sender], 'remove').catch(() => {});
       await sock.sendMessage(from, {
-        text: `> 🔗 *ANTI-LINK*\n> 👤 *User:* ${tag}\n> 🚫 Link detected. User removed.\n\n${footer}`,
+        text: `> 🔗 *Anti-Link*\n> 🚫 ${tag} removed — link detected.`,
         mentions: [sender]
       });
     } else {
@@ -224,12 +199,12 @@ async function handleAntilink(sock, msg, from, sender, senderIds) {
         linkWarns.delete(key);
         await sock.groupParticipantsUpdate(from, [sender], 'remove').catch(() => {});
         await sock.sendMessage(from, {
-          text: `> 🔗 *ANTI-LINK: KICKED*\n> 👤 *User:* ${tag}\n> 🚫 3/3 warnings reached.\n\n${footer}`,
+          text: `> 🔗 *Anti-Link — Kicked*\n> 🚫 ${tag} reached 3/3 warnings.`,
           mentions: [sender]
         });
       } else {
         await sock.sendMessage(from, {
-          text: `> ⚠️ *ANTI-LINK WARNING*\n> 👤 *User:* ${tag}\n> ⚠️ *Warning:* ${count}/3\n\n${footer}`,
+          text: `> ⚠️ *Anti-Link Warning*\n> 👤 ${tag}\n> ⚠️ Warning: ${count}/3`,
           mentions: [sender]
         });
       }
@@ -242,7 +217,7 @@ async function handleAntilink(sock, msg, from, sender, senderIds) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
-// 🗑️ ANTI-DELETE (Strong)
+// 🗑️ ANTI-DELETE (Ultra Strong)
 // ═══════════════════════════════════════════════════════════════════
 const CACHE_MAX_MSGS = 1500;
 const MEDIA_KINDS = [
@@ -283,7 +258,7 @@ function cacheForAntiDelete(msg, from, sender, senderPn) {
 async function handleAntidelete(sock, updates) {
   try {
     const db = await readDb();
-    if (!db.global_settings?.antiDelete) return;
+    if (!db?.global_settings?.antiDelete) return;
 
     const inbox = getSelfJid(sock);
     if (!inbox) return;
@@ -296,37 +271,37 @@ async function handleAntidelete(sock, updates) {
         u.update?.messageStubParameters?.[0] === 'Message deleted';
       if (!isDeleted || !u.key?.id) continue;
 
-      if (u.key.fromMe === true) { messageCache.delete(u.key.id); continue; }
+      // Owner ne khud delete kiya to ignore
+      if (u.key.fromMe === true) {
+        messageCache.delete(u.key.id);
+        continue;
+      }
 
       const entry = messageCache.get(u.key.id);
       if (!entry || entry.handled) continue;
       entry.handled = true;
 
       const { msg: original, from, sender, senderPn, pushName } = entry;
-      if (original.key.fromMe || isBotJid(sock, sender) || digits(sender) === digits(CONFIG.OWNER_NUMBER)) {
-        messageCache.delete(u.key.id);
-        continue;
-      }
 
       let chatLabel = 'Direct Message';
       if (isGroup(from)) {
-        const meta = getCachedMeta(from) || (await getGroupMeta(sock, from));
+        const meta = getCachedMeta(from) || (await getGroupMeta(sock, from).catch(() => null));
         chatLabel = `Group: ${meta?.subject || 'Unknown'}`;
       }
 
       const mentionJid = bestMentionJid(senderPn, sender);
       const content = original.message || {};
-      const spec = pickMedia(content);
+      const spec = pickMedia(deepUnwrap(content) || content);
       const typeLabel = spec ? spec.type.toUpperCase() : 'TEXT';
 
       const header =
-        `> 🛡️ *ANTI-DELETE TRIGGERED*\n` +
+        `> 🛡️ *Anti-Delete Triggered*\n` +
         `> ────────────────\n` +
         `> 👤 *Sender:* @${digits(mentionJid)}${pushName ? ` (${pushName})` : ''}\n` +
         `> 📍 *Chat:* ${chatLabel}\n` +
         `> 🗂️ *Type:* ${typeLabel}\n` +
         `> 🕒 *Time:* ${nowTime()}\n\n` +
-        `> 💫 _POWERED BY ARSLAN MD_ 💫`;
+        `> 🖤 *POWERED BY ARSLAN MD*`;
 
       try {
         if (spec) {
@@ -359,14 +334,14 @@ async function handleAntidelete(sock, updates) {
         } else {
           const text = extractAllText(original);
           await sock.sendMessage(inbox, {
-            text: text ? `${header}\n\n> 📝 *Message:*\n> ${text}` : `${header}\n\n> ℹ️ _Media type not supported._`,
+            text: text ? `${header}\n\n> 📝 *Message:*\n> ${text}` : `${header}\n\n> ℹ️ Media type not supported.`,
             mentions: [mentionJid]
           });
         }
       } catch (e) {
         logger.error(`[AntiDelete] Recovery failed: ${e.message}`);
         await sock.sendMessage(inbox, {
-          text: `${header}\n\n> ⚠️ *Media expired or unavailable.*`,
+          text: `${header}\n\n> ⚠️ Media expired or unavailable.`,
           mentions: [mentionJid]
         }).catch(() => {});
       }
@@ -378,12 +353,12 @@ async function handleAntidelete(sock, updates) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
-// 📵 ANTI-CALL (Strong)
+// 📵 ANTI-CALL
 // ═══════════════════════════════════════════════════════════════════
 async function handleAntiCall(sock, calls) {
   try {
     const db = await readDb();
-    if (!db.global_settings?.antiCall) return;
+    if (!db?.global_settings?.antiCall) return;
 
     const ownerDigits = digits(CONFIG.OWNER_NUMBER);
 
@@ -401,13 +376,13 @@ async function handleAntiCall(sock, calls) {
 
       const kind = call.isVideo ? 'Video Call' : 'Voice Call';
       const callMsg =
-        `> 📵 *ANTI-CALL SYSTEM*\n` +
+        `> 📵 *Anti-Call System*\n` +
         `> ────────────────\n` +
         `> ⛔ *Status:* ${kind} Auto-Rejected\n` +
         `> 💬 *Reason:* Security Protocol\n` +
         `> 🕒 *Time:* ${nowTime()}\n\n` +
-        `> 👉 _Please send a text message instead._\n\n` +
-        `> 💫 _POWERED BY ARSLAN MD_ 💫`;
+        `> 👉 Please send a text message instead.\n\n` +
+        `> 🖤 *POWERED BY ARSLAN MD*`;
 
       await sock.sendMessage(asPnJid(call.callerPn) || call.from, { text: callMsg }).catch(() => {});
     }
@@ -417,7 +392,7 @@ async function handleAntiCall(sock, calls) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
-// 👋 WELCOME / GOODBYE (Admin na ho tab bhi try kare)
+// 👋 AUTO WELCOME / GOODBYE — BY DEFAULT ON (even if bot is not admin)
 // ═══════════════════════════════════════════════════════════════════
 function normalizeParticipants(list) {
   return (list || []).map((p) => {
@@ -443,36 +418,53 @@ async function handleGroupParticipants(sock, update) {
     invalidateGroupMeta(id);
     if (action !== 'add' && action !== 'remove') return;
 
-    const settings = await getGroupSettings(id);
-    if (action === 'add' && !settings.welcome) return;
-    if (action === 'remove' && !settings.goodbye) return;
+    // 🔑 BY DEFAULT ON — sirf explicit `false` par band
+    const settings = await getGroupSettings(id).catch(() => ({}));
+    const welcomeEnabled = settings?.welcome !== false;
+    const goodbyeEnabled = settings?.goodbye !== false;
+
+    if (action === 'add' && !welcomeEnabled) return;
+    if (action === 'remove' && !goodbyeEnabled) return;
 
     const list = normalizeParticipants(participants);
     if (!list.length) return;
 
-    const meta = await getGroupMeta(sock, id, { fresh: true });
+    const meta = await getGroupMeta(sock, id, { fresh: true }).catch(() => null);
     const subject = meta?.subject || 'this group';
     const count = meta?.participants?.length;
     const identity = getBotIdentity(sock);
 
     for (const p of list) {
       if (identity.ids.has(digits(p.id)) || (p.pn && identity.ids.has(digits(p.pn)))) continue;
+
       const mentionJid = bestMentionJid(p.pn, p.id);
       const tag = `@${digits(mentionJid)}`;
 
       if (action === 'add') {
         const caption =
           `┌─❍「 💚 *WELCOME* 」❍─┐\n` +
-          `│ 👋 *Hey* ${tag},\n│ 🎉 Welcome to *${subject}*!\n` +
+          `│ 👋 *Hey* ${tag},\n` +
+          `│ 🎉 Welcome to *${subject}*!\n` +
           (count ? `│ 👥 *Members:* ${count}\n` : '') +
-          `└───────────────────────┘\n\n> 💫 _POWERED BY ARSLAN MD_ 💫`;
+          `└───────────────────────┘\n\n` +
+          `> 🖤 *POWERED BY ARSLAN MD*`;
 
+        // Bot admin ho ya na ho — try zaroor karein
+        let sent = false;
         try {
           const pic = await getProfilePic(sock, p.pn || p.id);
-          if (pic) await sock.sendMessage(id, { image: { url: pic }, caption, mentions: [mentionJid] });
-          else await sock.sendMessage(id, { text: caption, mentions: [mentionJid] });
-        } catch {
-          await sock.sendMessage(id, { text: caption, mentions: [mentionJid] }).catch(() => {});
+          if (pic) {
+            await sock.sendMessage(id, { image: { url: pic }, caption, mentions: [mentionJid] });
+            sent = true;
+          }
+        } catch {}
+
+        if (!sent) {
+          try {
+            await sock.sendMessage(id, { text: caption, mentions: [mentionJid] });
+          } catch (e) {
+            logger.warn(`[WELCOME] Send failed (non-admin/locked): ${e.message}`);
+          }
         }
       } else {
         const remover = author && digits(author) !== digits(p.id) && digits(author) !== digits(p.pn);
@@ -481,12 +473,19 @@ async function handleGroupParticipants(sock, update) {
 
         const caption =
           `┌─❍「 💔 *GOODBYE* 」❍─┐\n` +
-          (remover ? `│ 🛑 ${tag} was removed.\n│ 👑 *By:* @${digits(byJid)}\n` : `│ 👋 ${tag} has left.\n`) +
+          (remover
+            ? `│ 🛑 ${tag} was removed.\n│ 👑 *By:* @${digits(byJid)}\n`
+            : `│ 👋 ${tag} has left.\n`) +
           `│ 🥀 *Group:* ${subject}\n` +
           (count ? `│ 👥 *Members:* ${count}\n` : '') +
-          `└───────────────────────┘\n\n> 💫 _POWERED BY ARSLAN MD_ 💫`;
+          `└───────────────────────┘\n\n` +
+          `> 🖤 *POWERED BY ARSLAN MD*`;
 
-        await sock.sendMessage(id, { text: caption, mentions }).catch(() => {});
+        try {
+          await sock.sendMessage(id, { text: caption, mentions });
+        } catch (e) {
+          logger.warn(`[GOODBYE] Send failed (non-admin/locked): ${e.message}`);
+        }
       }
     }
   } catch (err) {
@@ -555,6 +554,11 @@ function buildCtx({
 export async function handleMessage(sock, rawMsg, sessionNumber) {
   try {
     await loadPlugins();
+    if (!rawMsg) return;
+
+    // 🐳 ViewOnce capture — har message par (arrival cache + original store)
+    try { captureIncoming(sock, rawMsg); } catch {}
+
     if (!rawMsg?.message) return;
 
     const inner = normalizeMessageContent(rawMsg.message) || rawMsg.message;
@@ -562,7 +566,7 @@ export async function handleMessage(sock, rawMsg, sessionNumber) {
     const from = msg.key.remoteJid;
 
     // ═══════════════════════════════════════════════════════════════
-    // 1. STATUS STEALTH SAVER (Reply / Like → Silent Self-Chat)
+    // 1. STATUS STEALTH SAVER (Reply / Like → silent Self-Chat)
     // ═══════════════════════════════════════════════════════════════
     const contentMsg = msg.message || {};
     const reactionMsg = contentMsg.reactionMessage;
@@ -586,7 +590,7 @@ export async function handleMessage(sock, rawMsg, sessionNumber) {
           );
           if (buffer?.length) {
             const ownerJid = getSelfJid(sock);
-            const caption = `POWERED by ARSLAN MD🖤`;
+            const caption = 'POWERED by ARSLAN MD 🖤';
             if (ownerJid) {
               if (cached.type === 'imageMessage') {
                 await sock.sendMessage(ownerJid, { image: buffer, caption });
@@ -598,7 +602,7 @@ export async function handleMessage(sock, rawMsg, sessionNumber) {
                 });
               }
             }
-            // Stealth: group/DM mein koi visible reply/reaction nahi
+            // Stealth: koi visible reply/reaction nahi
           }
         } catch (e) {
           logger.error(`[STATUS SAVE ERR] ${e.message}`);
@@ -608,7 +612,7 @@ export async function handleMessage(sock, rawMsg, sessionNumber) {
     }
 
     // ═══════════════════════════════════════════════════════════════
-    // 2. INCOMING STATUS → CACHE (+ Auto-Save)
+    // 2. INCOMING STATUS → CACHE
     // ═══════════════════════════════════════════════════════════════
     if (from === 'status@broadcast') {
       if (msg.message) {
@@ -627,14 +631,14 @@ export async function handleMessage(sock, rawMsg, sessionNumber) {
 
           try {
             const db = await readDb();
-            if (db.global_settings?.autoStatus === true) {
+            if (db?.global_settings?.autoStatus === true) {
               const buffer = await downloadMediaMessage(
                 msg, 'buffer', {},
                 { logger, reuploadRequest: sock.updateMediaMessage }
               );
               if (buffer?.length) {
                 const ownerJid = getSelfJid(sock);
-                const caption = `POWERED by ARSLAN MD🖤`;
+                const caption = 'POWERED by ARSLAN MD 🖤';
                 if (ownerJid) {
                   if (type === 'imageMessage') await sock.sendMessage(ownerJid, { image: buffer, caption });
                   else if (type === 'videoMessage') await sock.sendMessage(ownerJid, { video: buffer, caption });
@@ -648,18 +652,8 @@ export async function handleMessage(sock, rawMsg, sessionNumber) {
     }
 
     // ═══════════════════════════════════════════════════════════════
-    // 3. VIEW-ONCE AUTO CACHE (Background)
+    // 3. PROTOCOL REVOKE
     // ═══════════════════════════════════════════════════════════════
-    if (
-      rawMsg.message?.viewOnceMessage ||
-      rawMsg.message?.viewOnceMessageV2 ||
-      rawMsg.message?.viewOnceMessageV2Extension ||
-      rawMsg.message?.ephemeralMessage?.message?.viewOnceMessage ||
-      rawMsg.message?.ephemeralMessage?.message?.viewOnceMessageV2
-    ) {
-      cacheViewOnceMessage(sock, rawMsg);
-    }
-
     const proto = inner.protocolMessage;
     if (proto) {
       if ((proto.type === 0 || proto.type === 'REVOKE') && proto.key?.id) {
@@ -703,26 +697,26 @@ export async function handleMessage(sock, rawMsg, sessionNumber) {
     const commandLike = text.startsWith(prefix) || !!noPrefixPlugin;
 
     if (!owner && group && commandLike && isLidJid(sender)) {
-      const meta = getCachedMeta(from) || (await getGroupMeta(sock, from));
+      const meta = getCachedMeta(from) || (await getGroupMeta(sock, from).catch(() => null));
       const p = meta ? findParticipant(meta, senderIds) : null;
       if (p) for (const d of participantIds(p)) senderIds.add(d);
       owner = ownerNow();
     }
 
     if (!owner) {
-      const spamCheck = await isSpamming(sender);
+      const spamCheck = await isSpamming(sender).catch(() => ({ spam: false }));
       if (spamCheck.spam) return;
     }
 
     try {
       const db = await readDb();
-      if (db.global_settings?.antiDelete && !msg.key.fromMe) {
+      if (db?.global_settings?.antiDelete && !msg.key.fromMe) {
         cacheForAntiDelete(msg, from, sender, senderPn);
       }
     } catch {}
 
     // ═══════════════════════════════════════════════════════════════
-    // 4. NO-PREFIX PLUGIN (viewonce2 — Owner Only)
+    // 4. NO-PREFIX PLUGIN
     // ═══════════════════════════════════════════════════════════════
     if (noPrefixPlugin) {
       if (noPrefixPlugin.ownerOnly && !owner) return;
@@ -745,7 +739,6 @@ export async function handleMessage(sock, rawMsg, sessionNumber) {
     // Anti-Badwords + Anti-Link
     if (group && !owner && !msg.key.fromMe) {
       try {
-        const { handleAntiBadwords } = await import('../plugins/antibadwords.js');
         if (text && (await handleAntiBadwords(sock, msg, from, sender, text))) return;
       } catch {}
       if (await handleAntilink(sock, msg, from, sender, senderIds)) return;
@@ -781,11 +774,8 @@ export async function handleMessage(sock, rawMsg, sessionNumber) {
         }
       }
 
-      try {
-        const { handleChatbotResponse } = await import('../plugins/chatbot.js');
-        handleChatbotResponse(sock, msg, from, text, sessionNumber)
-          .catch(err => logger.error(`[CHATBOT] Error: ${err.message}`));
-      } catch {}
+      handleChatbotResponse(sock, msg, from, text, sessionNumber)
+        .catch(err => logger.error(`[CHATBOT] Error: ${err.message}`));
       return;
     }
 
