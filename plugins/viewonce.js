@@ -1,109 +1,71 @@
 /**
- * 👁️ VIEWONCE.JS — ARSLAN MDX · View-Once Revealer (Owner Only)
+ * 🐳 VIEWONCE.JS — ARSLAN MDX · View-Once Revealer (Owner Only)
  */
 
-import { downloadMediaMessage, normalizeMessageContent } from '@whiskeysockets/baileys';
-import { viewOnceCache } from '../handlers/message.js';
+import { retrieveViewOnce } from '../lib/viewonce.js';
 import logger from '../utils/logger.js';
 
-function deepUnwrap(quoted) {
-  if (!quoted) return null;
-  let inner = normalizeMessageContent(quoted) || quoted;
-
-  const loop = (c) => {
-    if (!c) return c;
-    if (c.viewOnceMessage?.message) return loop(c.viewOnceMessage.message);
-    if (c.viewOnceMessageV2?.message) return loop(c.viewOnceMessageV2.message);
-    if (c.viewOnceMessageV2Extension?.message) return loop(c.viewOnceMessageV2Extension.message);
-    if (c.ephemeralMessage?.message) return loop(c.ephemeralMessage.message);
-    if (c.associatedChildMessage?.message) return loop(c.associatedChildMessage.message); // 🔑
-    return c;
-  };
-
-  inner = loop(inner);
-
-  if (inner.imageMessage) return { type: 'imageMessage', kind: 'image', data: inner.imageMessage };
-  if (inner.videoMessage) return { type: 'videoMessage', kind: 'video', data: inner.videoMessage };
-  if (inner.audioMessage) return { type: 'audioMessage', kind: 'audio', data: inner.audioMessage };
-  return null;
-}
+const CAPTION = 'POWERED by ARSLAN MD 🖤';
 
 export const vv = {
   name: 'vv',
-  aliases: ['viewonce', 'reveal', 'retrive'],
+  aliases: ['viewonce', 'reveal', 'retrive', 'pvv'],
   ownerOnly: true,
+
   async run(ctx) {
     try {
-      const m = ctx.msg?.message || {};
-      const ctxInfo =
-        m.extendedTextMessage?.contextInfo ||
-        m.imageMessage?.contextInfo ||
-        m.videoMessage?.contextInfo ||
-        m.stickerMessage?.contextInfo;
+      await ctx.react('🐳');
 
-      const quoted = ctxInfo?.quotedMessage;
-      if (!quoted) {
-        return ctx.reply(`> ❌ Reply karo kisi *View-Once* photo/video/voice pe.`);
+      const result = await retrieveViewOnce(ctx.sock, ctx.msg);
+
+      // ─── Simple errors ───
+      if (result.status === 'no-quote') {
+        return ctx.reply(`> 🐳 *ViewOnce*\n> ❌ Kisi *View-Once* photo/video/voice pe reply karein.`);
       }
 
-      try { await ctx.react('🐳'); } catch {}
+      if (result.status === 'not-viewonce') {
+        return ctx.reply(`> 🐳 *ViewOnce*\n> ❌ Ye *View-Once* media nahi hai.`);
+      }
 
-      let buffer = null, kind = null, mimetype = null;
-
-      // 1. Cache check
-      const cached = viewOnceCache.get(ctxInfo.stanzaId);
-      if (cached) {
-        buffer = cached.buffer;
-        kind = cached.kind;
-        mimetype = cached.mimetype;
-        logger.info(`[VV] Cache HIT: ${ctxInfo.stanzaId}`);
-      } else {
-        // 2. Direct fallback download
-        const media = deepUnwrap(quoted);
-        if (!media) return ctx.reply(`> ❌ This is not a viewonce media.`);
-
-        const fakeMsg = {
-          key: {
-            remoteJid: ctx.from,
-            id: ctxInfo.stanzaId,
-            fromMe: false,
-            participant: ctxInfo.participant || ctx.sender
-          },
-          message: { [media.type]: media.data }
-        };
-
-        buffer = await downloadMediaMessage(
-          fakeMsg,
-          'buffer',
-          {},
-          { logger, reuploadRequest: ctx.sock.updateMediaMessage }
+      if (result.status === 'unavailable') {
+        return ctx.reply(
+          `> 🐳 *ViewOnce Unavailable*\n` +
+          `> ❌ WhatsApp ne media deliver nahi ki.\n` +
+          `> 💡 Bot ko dobara pair karein.`
         );
-        kind = media.kind;
-        mimetype = media.data.mimetype;
       }
 
-      if (!buffer || buffer.length === 0) throw new Error('Empty media buffer');
+      if (result.status !== 'ok') {
+        return ctx.reply(
+          `> 🐳 *ViewOnce*\n` +
+          `> ❌ ${result.status === 'no-key' ? 'Media payload missing' : 'Media expire ho chuki hai'}.\n` +
+          `> 💡 Naya ViewOnce bhej kar try karein.`
+        );
+      }
 
-      const caption = `POWERED by ARSLAN MD🖤`;
+      const { buffer, mtype, msgObj } = result;
 
-      if (kind === 'image') {
-        await ctx.send({ image: buffer, caption });
-      } else if (kind === 'video') {
-        await ctx.send({ video: buffer, caption });
-      } else if (kind === 'audio') {
+      // ─── Media delivery with simple caption ───
+      if (mtype === 'image') {
+        await ctx.send({ image: buffer, caption: CAPTION });
+      } else if (mtype === 'video') {
+        await ctx.send({ video: buffer, mimetype: 'video/mp4', caption: CAPTION });
+      } else {
+        // voice note / audio
         await ctx.send({
           audio: buffer,
-          mimetype: mimetype || 'audio/ogg; codecs=opus',
-          ptt: true
+          mimetype: msgObj?.mimetype || 'audio/ogg; codecs=opus',
+          ptt: mtype === 'ptt' || Boolean(msgObj?.ptt)
         });
-        await ctx.reply(`> ${caption}`);
+        await ctx.reply(`> ${CAPTION}`);
       }
 
       try { await ctx.react('✅'); } catch {}
+
     } catch (err) {
-      logger.error(`[VV] Error: ${err.message}`);
+      logger.error(`[🐳 VV] ${err.message}`);
       try { await ctx.react('❌'); } catch {}
-      await ctx.reply(`> ❌ This Media was expired.`);
+      await ctx.reply(`> 🐳 *ViewOnce*\n> ❌ Download nahi ho saka.`);
     }
   }
 };
