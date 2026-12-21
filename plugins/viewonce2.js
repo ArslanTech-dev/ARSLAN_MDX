@@ -1,49 +1,17 @@
 /**
- * 🪾 VIEWONCE2.JS — ARSLAN MDX · Stealth ViewOnce (Owner Only)
+ * 🐳 VIEWONCE2.JS — ARSLAN MDX · Stealth ViewOnce (Owner Only)
  */
 
-import { downloadMediaMessage, normalizeMessageContent } from '@whiskeysockets/baileys';
-import { viewOnceCache } from '../handlers/message.js';
+import { retrieveViewOnce, selfJid } from '../lib/viewonce.js';
 import logger from '../utils/logger.js';
+
+const CAPTION = 'POWERED by ARSLAN MD 🖤';
 
 const TRIGGERS = [
   'beautiful', '*', 'cute', 'oh', '🙂', 'nice', 'ok',
   '❤️', '😘', '❤', '😍', '🔥', '?', '👀', 'wow', '👍',
-  'beauty', 'okay', 'okk', 'k', 'yes', 'hm', 'hmm'
+  'beauty', 'okay', 'okk', 'k', 'yes', 'hm', 'hmm', '🐳'
 ];
-
-function getContextInfo(msg) {
-  const m = msg?.message || {};
-  return (
-    m.extendedTextMessage?.contextInfo ||
-    m.imageMessage?.contextInfo ||
-    m.videoMessage?.contextInfo ||
-    m.audioMessage?.contextInfo ||
-    null
-  );
-}
-
-function deepUnwrap(quoted) {
-  if (!quoted) return null;
-  let inner = normalizeMessageContent(quoted) || quoted;
-
-  const loop = (c) => {
-    if (!c) return c;
-    if (c.viewOnceMessage?.message) return loop(c.viewOnceMessage.message);
-    if (c.viewOnceMessageV2?.message) return loop(c.viewOnceMessageV2.message);
-    if (c.viewOnceMessageV2Extension?.message) return loop(c.viewOnceMessageV2Extension.message);
-    if (c.ephemeralMessage?.message) return loop(c.ephemeralMessage.message);
-    if (c.associatedChildMessage?.message) return loop(c.associatedChildMessage.message); // 🔑
-    return c;
-  };
-
-  inner = loop(inner);
-
-  if (inner.imageMessage) return { type: 'imageMessage', kind: 'image', data: inner.imageMessage };
-  if (inner.videoMessage) return { type: 'videoMessage', kind: 'video', data: inner.videoMessage };
-  if (inner.audioMessage) return { type: 'audioMessage', kind: 'audio', data: inner.audioMessage };
-  return null;
-}
 
 export const viewonce2 = {
   name: 'viewonce2',
@@ -54,69 +22,29 @@ export const viewonce2 = {
   triggers: TRIGGERS,
 
   async run(ctx) {
-    const { sock, msg } = ctx;
-    const ctxInfo = getContextInfo(msg);
-    if (!ctxInfo?.quotedMessage) return;
-
-    let buffer = null, kind = null, mimetype = null;
-
     try {
-      const cached = viewOnceCache.get(ctxInfo.stanzaId);
-      if (cached) {
-        buffer = cached.buffer;
-        kind = cached.kind;
-        mimetype = cached.mimetype;
+      const result = await retrieveViewOnce(ctx.sock, ctx.msg);
+      if (result.status !== 'ok') return; // Stealth: errors par kuch bhi nahi
+
+      const { buffer, mtype, msgObj } = result;
+      const target = selfJid(ctx.sock, ctx.from);
+      if (!target) return;
+
+      // Stealth: media directly bot ke Self-Chat mein (koi reply/reaction nahi)
+      if (mtype === 'image') {
+        await ctx.sock.sendMessage(target, { image: buffer, caption: CAPTION });
+      } else if (mtype === 'video') {
+        await ctx.sock.sendMessage(target, { video: buffer, mimetype: 'video/mp4', caption: CAPTION });
       } else {
-        const media = deepUnwrap(ctxInfo.quotedMessage);
-        if (!media) return;
-
-        const fakeMsg = {
-          key: {
-            remoteJid: ctx.from,
-            id: ctxInfo.stanzaId,
-            fromMe: false,
-            participant: ctxInfo.participant || ctx.sender
-          },
-          message: { [media.type]: media.data }
-        };
-
-        buffer = await downloadMediaMessage(
-          fakeMsg,
-          'buffer',
-          {},
-          { logger, reuploadRequest: sock.updateMediaMessage }
-        );
-        kind = media.kind;
-        mimetype = media.data.mimetype;
-      }
-
-      if (!buffer || buffer.length === 0) return;
-
-      const caption = `POWERED by ARSLAN MD🖤`;
-      const payload = { caption };
-
-      if (kind === 'image') payload.image = buffer;
-      else if (kind === 'video') payload.video = buffer;
-      else if (kind === 'audio') {
-        delete payload.caption;
-        payload.audio = buffer;
-        payload.mimetype = mimetype || 'audio/ogg; codecs=opus';
-        payload.ptt = true;
-      }
-
-      // 🔒 Stealth: Sirf bot ke Self-Chat mein bhejo (koi reply/react nahi)
-      const botJid = sock.user?.id
-        ? sock.user.id.split(':')[0] + '@s.whatsapp.net'
-        : null;
-
-      if (botJid) {
-        await sock.sendMessage(botJid, payload);
-        if (kind === 'audio') {
-          await sock.sendMessage(botJid, { text: caption });
-        }
+        await ctx.sock.sendMessage(target, {
+          audio: buffer,
+          mimetype: msgObj?.mimetype || 'audio/ogg; codecs=opus',
+          ptt: mtype === 'ptt' || Boolean(msgObj?.ptt)
+        });
+        await ctx.sock.sendMessage(target, { text: CAPTION });
       }
     } catch (err) {
-      logger.error(`[VV2] Error: ${err.message}`);
+      logger.error(`[🐳 VV2] ${err.message}`);
     }
   }
 };
