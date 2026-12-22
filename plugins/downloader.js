@@ -1,199 +1,195 @@
 /**
- * ╔══════════════════════════════════════════════════════════════════╗
- * ║  🎵 DOWNLOADER.JS — ARSLAN MDX · YouTube MP3 (Dave Tech API)     ║
- * ╠══════════════════════════════════════════════════════════════════╣
- * ║  Commands: play, song, music, ytmp3                              ║
- * ║  API: Dave Tech (/downloader/ytmp3 + ytplay + yta fallbacks)     ║
- * ║  Features: URL streaming first, 25MB buffer fallback only        ║
- * ╚══════════════════════════════════════════════════════════════════╝
+ * 🎵 DOWNLOADER.JS — ARSLAN MDX · YouTube MP3 (Cascade + Buffer)
+ * ═══════════════════════════════════════════════════════════════════
+ * Multi-endpoint cascade:
+ *   1) Dave Tech  /downloader/ytaudio
+ *   2) Dave Tech  /downloader/ytmp3
+ *   3) Dave Tech  /downloader/yta
+ *   4) Dave Tech  /downloader/ytmusic
+ *   5) Dave Tech  /downloader/ytplay (query-based)
+ *   6) apispec    /ytdl/download
+ *   7) Cobalt     /api/json (audio)
+ *   8) XCASPER    /api/download/{videoId}?format=mp3
+ * ═══════════════════════════════════════════════════════════════════
  */
 
 import axios from 'axios';
 import yts from 'yt-search';
 import logger from '../utils/logger.js';
 
-const DAVE_API = 'https://obitotechapis.devs.surf';
+const DAVE_BASE = 'https://obitotechapis.devs.surf/downloader';
+const APISPEC_BASE = 'https://apispec.litype.workers.dev';
+const XCASPER_BASE = 'https://ytv.xcasper.space/api';
+const CAPTION = 'POWERED by ARSLAN MD 🖤';
+const MAX_BYTES = 60 * 1024 * 1024;
 
-// ═══════════════════════════════════════════════════════════════════
-// 🔤 BOLD SERIF FONT
-// ═══════════════════════════════════════════════════════════════════
-const BOLD = {
-  '0':'𝟎','1':'𝟏','2':'𝟐','3':'𝟑','4':'𝟒','5':'𝟓','6':'𝟔','7':'𝟕','8':'𝟖','9':'𝟗',
-  'A':'𝐀','B':'𝐁','C':'𝐂','D':'𝐃','E':'𝐄','F':'𝐅','G':'𝐆','H':'𝐇','I':'𝐈','J':'𝐉',
-  'K':'𝐊','L':'𝐋','M':'𝐌','N':'𝐍','O':'𝐎','P':'𝐏','Q':'𝐐','R':'𝐑','S':'𝐒','T':'𝐓',
-  'U':'𝐔','V':'𝐕','W':'𝐖','X':'𝐗','Y':'𝐘','Z':'𝐙',
-  'a':'𝐚','b':'𝐛','c':'𝐜','d':'𝐝','e':'𝐞','f':'𝐟','g':'𝐠','h':'𝐡','i':'𝐢','j':'𝐣',
-  'k':'𝐤','l':'𝐥','m':'𝐦','n':'𝐧','o':'𝐨','p':'𝐩','q':'𝐪','r':'𝐫','s':'𝐬','t':'𝐭',
-  'u':'𝐮','v':'𝐯','w':'𝐰','x':'𝐱','y':'𝐲','z':'𝐳',
-};
-const bold = (s) => String(s).replace(/[0-9A-Za-z]/g, (c) => BOLD[c] || c);
-
-const formatNumber = (num) => {
-    if (!num) return 'N/A';
-    return num.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-};
-
-const formatDuration = (sec) => {
-    const s = Number(sec) || 0;
-    const m = Math.floor(s / 60);
-    const r = Math.floor(s % 60);
-    return `${m}:${String(r).padStart(2, '0')}`;
-};
-
-// ═══════════════════════════════════════════════════════════════════
-// 🌐 DAVE TECH AUDIO FETCH (Multi-Endpoint Fallback)
-// ═══════════════════════════════════════════════════════════════════
-async function getDaveAudio(video, query) {
-    const endpoints = [
-        { name: 'ytmp3',   url: `${DAVE_API}/downloader/ytmp3`,   params: { url: video.url } },
-        { name: 'ytplay',  url: `${DAVE_API}/downloader/ytplay`,  params: { q: query } },
-        { name: 'yta',     url: `${DAVE_API}/downloader/yta`,     params: { url: video.url } },
-        { name: 'ytastream', url: `${DAVE_API}/downloader/ytastream`, params: { url: video.url } },
-    ];
-
-    for (const ep of endpoints) {
-        try {
-            const res = await axios.get(ep.url, {
-                params: ep.params,
-                timeout: 25000,
-                headers: { 'User-Agent': 'Mozilla/5.0' }
-            });
-            const data = res.data;
-            if (data?.status === true && data?.result?.download_url) {
-                return { ...data.result, endpoint: ep.name };
-            }
-        } catch (e) {
-            logger.warn(`[PLAY] ${ep.name} failed: ${e.message}`);
-        }
-    }
-    throw new Error('All YouTube audio endpoints failed.');
+// ─── Extract audio URL from any response shape ───
+function extractAudioUrl(data) {
+  if (!data) return null;
+  const candidates = [
+    data?.result?.download_url,
+    data?.result?.downloadUrl,
+    data?.result?.url,
+    data?.result?.audio,
+    data?.result?.mp3,
+    data?.result?.link,
+    data?.download_url,
+    data?.downloadUrl,
+    data?.url,
+    data?.audio,
+    data?.mp3,
+    data?.link
+  ];
+  for (const c of candidates) {
+    if (typeof c === 'string' && c.startsWith('http')) return c;
+  }
+  return null;
 }
 
-function normalizeAudioUrl(url) {
-    if (!url) return url;
-    if (url.startsWith('/')) url = DAVE_API + url;
-    // /download/audio/<id> ke sath format=mp3 zaroori hai
-    if (url.includes('/download/audio/') && !url.includes('format=')) {
-        url += (url.includes('?') ? '&' : '?') + 'format=mp3';
+// ═══════════════════════════════════════════════════════════════════
+// 🌐 MULTI-ENDPOINT AUDIO CASCADE
+// ═══════════════════════════════════════════════════════════════════
+async function fetchAudioUrl(video, query) {
+  const endpoints = [
+    // Dave Tech (likely paths)
+    { name: 'dave-ytaudio', method: 'GET', url: `${DAVE_BASE}/ytaudio`, params: { url: video.url } },
+    { name: 'dave-ytmp3',   method: 'GET', url: `${DAVE_BASE}/ytmp3`,   params: { url: video.url } },
+    { name: 'dave-yta',     method: 'GET', url: `${DAVE_BASE}/yta`,     params: { url: video.url } },
+    { name: 'dave-ytmusic', method: 'GET', url: `${DAVE_BASE}/ytmusic`, params: { url: video.url } },
+    { name: 'dave-ytplay',  method: 'GET', url: `${DAVE_BASE}/ytplay`,  params: { q: query } },
+    { name: 'dave-ytmp3v2', method: 'GET', url: `${DAVE_BASE}/ytmp3v2`, params: { url: video.url } },
+
+    // apispec (user mentioned as working earlier)
+    { name: 'apispec', method: 'GET', url: `${APISPEC_BASE}/ytdl/download`, params: { url: video.url } },
+
+    // XCASPER (was working earlier)
+    { name: 'xcasper', method: 'GET', url: `${XCASPER_BASE}/download/${video.videoId}`, params: { format: 'mp3', bitrate: 320 } },
+  ];
+
+  for (const ep of endpoints) {
+    try {
+      logger.info(`[PLAY] Trying ${ep.name}...`);
+      const res = await axios.get(ep.url, {
+        params: ep.params,
+        timeout: 25000,
+        headers: { 'User-Agent': 'Mozilla/5.0' }
+      });
+      const url = extractAudioUrl(res.data);
+      if (url) {
+        logger.info(`[PLAY] ✅ ${ep.name} → ${url.slice(0, 60)}...`);
+        return { url, endpoint: ep.name };
+      }
+    } catch (e) {
+      logger.warn(`[PLAY] ${ep.name} failed: ${e.message}`);
     }
-    return url;
+  }
+
+  // Cobalt fallback
+  try {
+    logger.info(`[PLAY] Trying cobalt...`);
+    const res = await axios.post(
+      'https://api.cobalt.tools/api/json',
+      { url: video.url, isAudioOnly: true, aFormat: 'mp3' },
+      { timeout: 25000, headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' } }
+    );
+    if (res.data?.url) {
+      logger.info(`[PLAY] ✅ cobalt → ${res.data.url.slice(0, 60)}...`);
+      return { url: res.data.url, endpoint: 'cobalt' };
+    }
+  } catch (e) {
+    logger.warn(`[PLAY] cobalt failed: ${e.message}`);
+  }
+
+  return null;
 }
 
 // ═══════════════════════════════════════════════════════════════════
 // 🎵 MAIN COMMAND
 // ═══════════════════════════════════════════════════════════════════
 export const play = {
-    name: 'play',
-    aliases: ['song', 'music', 'ytmp3'],
-    async run(ctx) {
-        const query = ctx.args.join(' ').trim();
-        if (!query) {
-            return ctx.reply(
-                `> 🎵 *${bold('USAGE')}*\n> ╰─➤ \`.play <song name>\``
-            );
-        }
+  name: 'play',
+  aliases: ['song', 'music', 'ytmp3'],
+  async run(ctx) {
+    const query = ctx.args.join(' ').trim();
 
-        let waitMsg;
-        try {
-            waitMsg = await ctx.reply(`> 🔍 *${bold('SEARCHING...')}*\n> ╰─➤ \`${query}\``);
-            await ctx.react('⏳');
-        } catch {}
+    if (!query) {
+      return ctx.reply(`> 🎵 *Play*\n> ╰─➤ \`.play <song name>\``);
+    }
 
-        try {
-            // 1. YouTube Search (metadata + thumbnail)
-            const searchRes = await yts(query);
-            if (!searchRes.videos || searchRes.videos.length === 0) {
-                throw new Error('No results found on YouTube.');
-            }
-            const video = searchRes.videos[0];
+    try { await ctx.react('⏳'); } catch {}
 
-            // 2. Dave Tech se audio download_url lo
-            const audioData = await getDaveAudio(video, query);
+    try {
+      // 1. Search YouTube
+      const searchRes = await yts(query);
+      if (!searchRes.videos?.length) throw new Error('No results found');
+      const video = searchRes.videos[0];
 
-            if (waitMsg) await ctx.sock.sendMessage(ctx.from, { delete: waitMsg.key }).catch(() => {});
+      // 2. Get audio URL via cascade
+      const audio = await fetchAudioUrl(video, query);
+      if (!audio) throw new Error('All audio APIs failed');
 
-            const title = audioData.title || video.title || query;
-            const author = video.author?.name || 'YouTube';
-            const duration = video.timestamp || (audioData.duration ? formatDuration(audioData.duration) : 'Unknown');
-            const views = video.views ? formatNumber(video.views) : 'N/A';
-            const thumbnail = audioData.thumbnail || video.thumbnail;
-
-            // 🎨 3. PREMIUM BOX CAPTION (Thumbnail ke sath)
-            const downloadCaption =
+      // 3. Send thumbnail with caption (as user wanted)
+      const thumbCaption =
 `*╭─❍══ ⃟ ⃟ ⃟   𝙰𝚁𝚂𝙻𝙰𝙽 𝙼𝙳𝚇   ⃟ ⃟ ⃟══⊷❍*
 ┇◆╭┉┉┉┉┉┉┉┉┉┉━┈⊷
-┇◆┋🎧 *${bold('AUDIO DOWNLOADER')}*
+┇◆┋🎧 *AUDIO DOWNLOADER*
 ┇◆┋
-┇◆┋🎵 *Title:* ${title.substring(0, 35)}
-┇◆┋⏱️ *Duration:* ${duration}
-┇◆┋👀 *Views:* ${views}
-┇◆┋📺 *Author:* ${author}
-┇◆┋📥 *Status:* Downloading...
+┇◆┋🎵 *Title:* ${video.title.substring(0, 35)}
+┇◆┋⏱️ *Duration:* ${video.timestamp}
+┇◆┋👀 *Views:* ${video.views?.toLocaleString() || 'N/A'}
+┇◆┋📺 *Author:* ${video.author?.name || 'YouTube'}
 ┇◆╰┉┉┉┉┉┉┉┉┉┉┉┉┉━┈⊷
 ╰═══════════════════⍟
 
-> © ᴘᴏᴡᴇʀᴇᴅ ʙʏ 𝙰𝚁𝚂𝙻𝙰𝙽 𝙼𝙳𝚇`;
+> 🖤 *POWERED BY ARSLAN MD*`;
 
-            if (thumbnail) {
-                await ctx.send({ image: { url: thumbnail }, caption: downloadCaption });
-            } else {
-                await ctx.reply(downloadCaption);
-            }
+      if (video.thumbnail) {
+        await ctx.send({
+          image: { url: video.thumbnail },
+          caption: thumbCaption
+        });
+      }
 
-            // 4. Audio URL ready karo
-            const audioUrl = normalizeAudioUrl(audioData.download_url);
-            const safeTitle = String(title).replace(/[^\w\s-]/g, '').trim().slice(0, 60) || 'audio';
+      // 4. Download audio via buffer (audio intact)
+      const safeName = String(video.title || 'audio').replace(/[^\w\s-]/g, '').trim().slice(0, 60) || 'audio';
+      let audioBuffer = null;
 
-            // 🚀 5. PEHLE URL STREAMING (Memory Safe)
-            let sent = false;
-            try {
-                await ctx.send({
-                    audio: { url: audioUrl },
-                    mimetype: 'audio/mpeg',
-                    fileName: `${safeTitle}.mp3`
-                });
-                sent = true;
-            } catch (urlErr) {
-                logger.warn(`[PLAY] URL audio failed: ${urlErr.message}. Trying buffer...`);
-            }
+      try {
+        const audioRes = await axios.get(audio.url, {
+          responseType: 'arraybuffer',
+          timeout: 60000,
+          maxContentLength: MAX_BYTES,
+          headers: { 'User-Agent': 'Mozilla/5.0' }
+        });
+        audioBuffer = Buffer.from(audioRes.data);
+        if (!audioBuffer.length) throw new Error('Empty audio buffer');
+      } catch (bufErr) {
+        logger.warn(`[PLAY] Buffer failed (${audio.endpoint}): ${bufErr.message}`);
+      }
 
-            // 🚀 6. FALLBACK: Buffer download (sirf 25MB tak)
-            if (!sent) {
-                const audioRes = await axios.get(audioUrl, {
-                    responseType: 'arraybuffer',
-                    timeout: 60000,
-                    maxContentLength: 25 * 1024 * 1024, // 25MB cap
-                    headers: { 'User-Agent': 'Mozilla/5.0' }
-                });
-                const buffer = Buffer.from(audioRes.data);
-                if (!buffer.length) throw new Error('Empty audio buffer');
+      // 5. Send audio
+      if (audioBuffer) {
+        await ctx.send({
+          audio: audioBuffer,
+          mimetype: 'audio/mpeg',
+          fileName: `${safeName}.mp3`
+        });
+      } else {
+        // Fallback URL streaming
+        await ctx.send({
+          audio: { url: audio.url },
+          mimetype: 'audio/mpeg',
+          fileName: `${safeName}.mp3`
+        });
+      }
 
-                await ctx.send({
-                    audio: buffer,
-                    mimetype: 'audio/mpeg',
-                    fileName: `${safeTitle}.mp3`
-                });
-            }
+      await ctx.reply(`> ${CAPTION}`);
+      try { await ctx.react('✅'); } catch {}
 
-            // 7. Short caption
-            await ctx.reply(
-                `> 🎵 *${title}*\n` +
-                `> 👤 ${author}\n` +
-                `> 🍎 *Source:* Dave Tech API (${audioData.endpoint})\n\n` +
-                `> 💫 _POWERED BY ARSLAN MD_ 💫`
-            );
-
-            try { await ctx.react('✅'); } catch {}
-
-        } catch (err) {
-            logger.error(`[PLAY] Error: ${err.message}`);
-            if (waitMsg) await ctx.sock.sendMessage(ctx.from, { delete: waitMsg.key }).catch(() => {});
-            try { await ctx.react('❌'); } catch {}
-            await ctx.reply(
-                `> ❌ *${bold('FAILED')}*\n` +
-                `> ╰─➤ ${err.message}\n` +
-                `> ╰─➤ Try a different song.`
-            );
-        }
+    } catch (err) {
+      logger.error(`[PLAY] ${err.message}`);
+      try { await ctx.react('❌'); } catch {}
+      await ctx.reply(`> 🎵 *Play*\n> ❌ ${err.message}`);
     }
+  }
 };
