@@ -6,7 +6,7 @@ import axios from 'axios';
 import logger from '../utils/logger.js';
 
 const API = 'https://obitotechapis.devs.surf/downloader/facebookv2';
-const CAPTION = 'POWERED by ARSLAN MD 🖤';
+const CAPTION = '> *POWERED by ARSLAN MD* 🖤';
 const MAX_BYTES = 80 * 1024 * 1024;
 
 export const facebook = {
