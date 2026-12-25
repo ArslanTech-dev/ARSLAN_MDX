@@ -1,12 +1,12 @@
 /**
  * ╔══════════════════════════════════════════════════════════════════╗
- * ║  ⭐ INDEX.JS — ARSLAN MDX · Ultimate Session & Pairing Core      ║
+ * ║  ⭐ INDEX.JS — ARSLAN MDX · Public Edition (v3.0)                ║
  * ╠══════════════════════════════════════════════════════════════════╣
- * ║  Engine     : StableBail (Qadeer Patched Baileys v1.6.0+)        ║
- * ║  ViewOnce   : Dynamic Android Identity (100% Fixed)              ║
- * ║  Welcome    : Sirf Linked Number (Self-Chat) + Retry + Flag      ║
- * ║  Banner     : Legendary Cyberpunk Terminal UI                    ║
- * ║  WA Version : [2, 3000, 1058448691] (Recommended Pin)            ║
+ * ║  • Channel Follow Fix (JID + invite dual fallback)               ║
+ * ║  • Channel React Feature (auto-react to @newsletter posts)       ║
+ * ║  • Public-ready MAX_SESSIONS + Auto-Cleanup                      ║
+ * ║  • Dynamic Android Identity (ViewOnce 100% Fix)                  ║
+ * ║  • Robust Welcome + Legendary Banner                             ║
  * ╚══════════════════════════════════════════════════════════════════╝
  */
 
@@ -44,6 +44,12 @@ export const activeSessions = new Map();
 const pendingPairings = new Map();
 const sessionStatus = new Map();
 
+// 🆕 Per-channel react rate limit
+const channelReactLastTs = new Map();
+
+// 🆕 Track failed channel reacts to avoid log spam
+const channelReactFailed = new Set();
+
 const baileysLogger = pino({ level: 'silent' });
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -51,38 +57,26 @@ const WELCOME_IMAGE_PATH = path.join(__dirname, 'assets', 'Welcome.png');
 const LOGO_PATH = path.join(__dirname, 'assets', 'logo.png');
 const WELCOME_FLAG_FILE = path.join(CONFIG.DATA_DIR, 'welcome_sent.json');
 
-// 🔑 StableBail 1.6.0 Recommended WA Pin (purana 1056670190 → 405 error)
 const FALLBACK_WA_VERSION = [2, 3000, 1058448691];
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ═══════════════════════════════════════════════════════════════════
-// 🎨 LEGENDARY CYBERPUNK BANNER
+// 🎨 LEGENDARY BANNER
 // ═══════════════════════════════════════════════════════════════════
 function displayBanner() {
   const c = {
-    reset: '\x1b[0m',
-    bold: '\x1b[1m',
-    dim: '\x1b[2m',
-    cyan: '\x1b[36m',
-    purple: '\x1b[35m',
-    magenta: '\x1b[95m',
-    green: '\x1b[32m',
-    yellow: '\x1b[33m',
-    red: '\x1b[31m',
-    blue: '\x1b[34m',
-    white: '\x1b[37m'
+    reset: '\x1b[0m', bold: '\x1b[1m', dim: '\x1b[2m',
+    cyan: '\x1b[36m', purple: '\x1b[35m', magenta: '\x1b[95m',
+    green: '\x1b[32m', yellow: '\x1b[33m', red: '\x1b[31m',
+    blue: '\x1b[34m', white: '\x1b[37m'
   };
 
   const mem = process.memoryUsage();
   const rssMB = (mem.rss / 1024 / 1024).toFixed(1);
-  const heapMB = (mem.heapUsed / 1024 / 1024).toFixed(1);
   const totalMemGB = (os.totalmem() / 1024 / 1024 / 1024).toFixed(1);
-  const cpuModel = os.cpus()[0]?.model?.trim().slice(0, 38) || 'Unknown CPU';
-  const cores = os.cpus().length;
-  const uptimeHours = (os.uptime() / 3600).toFixed(1);
+  const cpuModel = os.cpus()[0]?.model?.trim().slice(0, 35) || 'Unknown CPU';
 
-  const banner = `
+  console.log(`
 ${c.purple}${c.bold}██████████████████████████████████████████████████████████████████████${c.reset}
 ${c.purple}${c.bold}██${c.reset}                                                                  ${c.purple}${c.bold}██${c.reset}
 ${c.purple}${c.bold}██${c.reset}   ${c.cyan}${c.bold} █████╗ ██████╗ ███████╗██╗      █████╗ ███╗   ██╗${c.reset}                 ${c.purple}${c.bold}██${c.reset}
@@ -93,7 +87,7 @@ ${c.purple}${c.bold}██${c.reset}   ${c.magenta}${c.bold}██║  ██║
 ${c.purple}${c.bold}██${c.reset}   ${c.magenta}${c.bold}╚═╝  ╚═╝╚═╝  ╚═╝╚══════╝╚══════╝╚═╝  ╚═╝╚═╝  ╚═══╝${c.reset}                 ${c.purple}${c.bold}██${c.reset}
 ${c.purple}${c.bold}██${c.reset}                                                                  ${c.purple}${c.bold}██${c.reset}
 ${c.purple}${c.bold}██${c.reset}          ${c.yellow}${c.bold}⚡  M U L T I - D E V I C E   C O R E  ⚡${c.reset}               ${c.purple}${c.bold}██${c.reset}
-${c.purple}${c.bold}██${c.reset}          ${c.dim}Build 2.0.0 · StableBail Engine · Ultra Edition${c.reset}         ${c.purple}${c.bold}██${c.reset}
+${c.purple}${c.bold}██${c.reset}          ${c.dim}Build 3.0.0 · PUBLIC EDITION · Ultra Engine${c.reset}          ${c.purple}${c.bold}██${c.reset}
 ${c.purple}${c.bold}██████████████████████████████████████████████████████████████████████${c.reset}
 
 ${c.cyan}╔══════════════════════════════════════════════════════════════════════╗${c.reset}
@@ -102,11 +96,11 @@ ${c.cyan}╠══════════════════════�
 ${c.cyan}║${c.reset} ${c.yellow}▸ ENGINE     ${c.reset}: ${c.white}StableBail (Qadeer Patched)${c.reset}                        ${c.cyan}║${c.reset}
 ${c.cyan}║${c.reset} ${c.yellow}▸ NODE.JS    ${c.reset}: ${c.white}${process.version}${c.reset}                                        ${c.cyan}║${c.reset}
 ${c.cyan}║${c.reset} ${c.yellow}▸ PLATFORM   ${c.reset}: ${c.white}${os.platform()} ${os.arch()}${c.reset}                                      ${c.cyan}║${c.reset}
-${c.cyan}║${c.reset} ${c.yellow}▸ CPU        ${c.reset}: ${c.white}${cpuModel} (${cores}c)${c.reset}            ${c.cyan}║${c.reset}
-${c.cyan}║${c.reset} ${c.yellow}▸ RAM        ${c.reset}: ${c.white}${rssMB} MB Bot · ${heapMB} MB Heap · ${totalMemGB} GB Total${c.reset}   ${c.cyan}║${c.reset}
-${c.cyan}║${c.reset} ${c.yellow}▸ HOST UP    ${c.reset}: ${c.white}${uptimeHours} hours${c.reset}                                      ${c.cyan}║${c.reset}
+${c.cyan}║${c.reset} ${c.yellow}▸ CPU        ${c.reset}: ${c.white}${cpuModel}${c.reset}            ${c.cyan}║${c.reset}
+${c.cyan}║${c.reset} ${c.yellow}▸ RAM        ${c.reset}: ${c.white}${rssMB} MB Bot · ${totalMemGB} GB Total${c.reset}   ${c.cyan}║${c.reset}
+${c.cyan}║${c.reset} ${c.yellow}▸ MAX SESS   ${c.reset}: ${c.white}${CONFIG.MAX_SESSIONS}${c.reset}                                            ${c.cyan}║${c.reset}
 ${c.cyan}║${c.reset} ${c.yellow}▸ WA PIN     ${c.reset}: ${c.white}${FALLBACK_WA_VERSION.join('.')}${c.reset}                               ${c.cyan}║${c.reset}
-${c.cyan}║${c.reset} ${c.yellow}▸ STATUS     ${c.reset}: ${c.green}${c.bold}ONLINE & OPERATIONAL${c.reset}                          ${c.cyan}║${c.reset}
+${c.cyan}║${c.reset} ${c.yellow}▸ MODE       ${c.reset}: ${c.green}${c.bold}PUBLIC${c.reset}                                             ${c.cyan}║${c.reset}
 ${c.cyan}╚══════════════════════════════════════════════════════════════════════╝${c.reset}
 
 ${c.magenta}╔══════════════════════════════════════════════════════════════════════╗${c.reset}
@@ -118,15 +112,13 @@ ${c.magenta}║${c.reset} ${c.green}[✓]${c.reset} Anti-Link + Anti-Badwords Gu
 ${c.magenta}║${c.reset} ${c.green}[✓]${c.reset} ViewOnce Stealth Cache Engine                            ${c.magenta}║${c.reset}
 ${c.magenta}║${c.reset} ${c.green}[✓]${c.reset} Dynamic Android Identity (ViewOnce Fix)                   ${c.magenta}║${c.reset}
 ${c.magenta}║${c.reset} ${c.green}[✓]${c.reset} Status Auto-Saver + Like/Reply Saver                     ${c.magenta}║${c.reset}
+${c.magenta}║${c.reset} ${c.green}[✓]${c.reset} Channel Auto-React Engine                                ${c.magenta}║${c.reset}
 ${c.magenta}╚══════════════════════════════════════════════════════════════════════╝${c.reset}
 
 ${c.yellow}  ─── ${c.bold}ARSLAN TECH${c.reset}${c.yellow} ─── ${c.dim}Engineered to perfection${c.reset}${c.yellow} ───${c.reset}
 ${c.purple}  ${c.bold}💖 Dedicated to: Brown Hair Wali (Saba — My Everything)${c.reset}
-${c.purple}  ${c.bold}🖤 © 2026 ARSLAN MDX · All Systems Armed${c.reset}
-
-`;
-
-  console.log(banner);
+${c.purple}  ${c.bold}🖤 © 2026 ARSLAN MDX · Public Edition${c.reset}
+`);
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -134,13 +126,10 @@ ${c.purple}  ${c.bold}🖤 © 2026 ARSLAN MDX · All Systems Armed${c.reset}
 // ═══════════════════════════════════════════════════════════════════
 function readWelcomeFlags() {
   try {
-    if (fs.existsSync(WELCOME_FLAG_FILE)) {
-      return fs.readJsonSync(WELCOME_FLAG_FILE) || {};
-    }
+    if (fs.existsSync(WELCOME_FLAG_FILE)) return fs.readJsonSync(WELCOME_FLAG_FILE) || {};
   } catch {}
   return {};
 }
-
 function writeWelcomeFlags(flags) {
   try {
     fs.ensureDirSync(path.dirname(WELCOME_FLAG_FILE));
@@ -149,12 +138,7 @@ function writeWelcomeFlags(flags) {
     logger.error(`[WELCOME] Flag write failed: ${err.message}`);
   }
 }
-
-function hasWelcomed(number) {
-  const flags = readWelcomeFlags();
-  return flags[number] === true;
-}
-
+function hasWelcomed(number) { return readWelcomeFlags()[number] === true; }
 function markWelcomed(number) {
   const flags = readWelcomeFlags();
   flags[number] = true;
@@ -167,17 +151,11 @@ function markWelcomed(number) {
 function getBrowserIdentity(registered) {
   try {
     if (registered) {
-      if (typeof Browsers.androidPhone === 'function') {
-        return Browsers.androidPhone('Chrome');
-      }
-      if (typeof Browsers.android === 'function') {
-        return Browsers.android('13');
-      }
+      if (typeof Browsers.androidPhone === 'function') return Browsers.androidPhone('Chrome');
+      if (typeof Browsers.android === 'function') return Browsers.android('13');
       return ['Android', 'Chrome', '13.0'];
     }
-    if (typeof Browsers.macOS === 'function') {
-      return Browsers.macOS('Safari');
-    }
+    if (typeof Browsers.macOS === 'function') return Browsers.macOS('Safari');
     return ['Mac OS', 'Safari', '17.0'];
   } catch {
     return ['Android', 'Chrome', '13.0'];
@@ -193,19 +171,25 @@ function getCompanionPlatform(registered) {
 // ═══════════════════════════════════════════════════════════════════
 export async function initSessionManager() {
   displayBanner();
-  logger.info(`[BOOT] Starting ${CONFIG.BOT_NAME} Core...`);
+  logger.info(`[BOOT] Starting ${CONFIG.BOT_NAME} Public Core...`);
   await sleep(300);
   await ensureSessionRoot();
   logger.info(`[BOOT] Storage mounted: ${CONFIG.SESSION_DIR}`);
   await sleep(300);
 
   const storedSessions = await listStoredSessions();
+  const maxSessions = CONFIG.MAX_SESSIONS || 10;
+
   if (storedSessions.length > 0) {
-    logger.info(`🔄 Found ${storedSessions.length} saved session(s). Auto-reconnecting...`);
-    for (const number of storedSessions) {
-      startBotForUser(number, false).catch((err) => {
-        logger.error(`[Auto-Connect] Failed for ${number}: ${err.message}`);
-      });
+    const toLoad = storedSessions.slice(0, maxSessions);
+    if (storedSessions.length > maxSessions) {
+      logger.warn(`[BOOT] ${storedSessions.length} sessions found, loading first ${maxSessions} (MAX_SESSIONS limit)`);
+    }
+    logger.info(`🔄 Reconnecting ${toLoad.length} session(s)...`);
+    for (const number of toLoad) {
+      startBotForUser(number, false).catch((err) =>
+        logger.error(`[Auto-Connect] Failed for ${number}: ${err.message}`)
+      );
       await sleep(1500);
     }
   } else {
@@ -214,32 +198,115 @@ export async function initSessionManager() {
 }
 
 // ═══════════════════════════════════════════════════════════════════
-// 📢 CHANNEL AUTO-FOLLOW
+// 📢 CHANNEL FOLLOW — DUAL FALLBACK (JID + Invite)
 // ═══════════════════════════════════════════════════════════════════
-async function followChannel(sock, url) {
-  try {
-    const code = String(url).match(/\/channel\/([A-Za-z0-9]+)/)?.[1];
-    if (!code) return false;
-    const meta = await sock.newsletterMetadata('invite', code);
-    if (!meta?.id) return false;
-    await sock.newsletterFollow(meta.id);
-    logger.info(`✅ Channel Followed: ${meta.name || meta.id}`);
-    return true;
-  } catch (err) {
-    logger.warn(`Channel follow failed: ${err.message}`);
-    return false;
+async function followChannel(sock, channel) {
+  // Normalize channel format
+  const jid = typeof channel === 'object' ? channel.jid : null;
+  const url = typeof channel === 'object' ? channel.url : channel;
+  const name = typeof channel === 'object' ? (channel.name || '') : '';
+  const label = name || jid || url;
+
+  // ─── Method 1: Direct JID follow (most reliable with Android identity) ───
+  if (jid && jid.endsWith('@newsletter')) {
+    try {
+      await sock.newsletterFollow(jid);
+      logger.info(`✅ [CHANNEL] Followed via JID: ${label} (${jid})`);
+      return true;
+    } catch (e) {
+      logger.warn(`[CHANNEL] JID follow failed (${label}): ${e.message}`);
+    }
   }
+
+  // ─── Method 2: Invite code → metadata → follow ───
+  if (url) {
+    try {
+      const code = String(url).match(/\/channel\/([A-Za-z0-9]+)/)?.[1];
+      if (!code) return false;
+
+      // Android identity ke sath newsletterMetadata protobuf return karta hai
+      // jo JSON.parse fail karta hai — silent fail handle karo
+      const meta = await sock.newsletterMetadata('invite', code);
+      if (meta?.id) {
+        await sock.newsletterFollow(meta.id);
+        logger.info(`✅ [CHANNEL] Followed via invite: ${label} (${meta.id})`);
+        return true;
+      }
+    } catch (e) {
+      // Android identity pe binary response — silently skip
+      logger.warn(`[CHANNEL] Invite follow failed (${label}): ${e.message}`);
+    }
+  }
+
+  logger.warn(`[CHANNEL] ❌ Could not follow ${label} — add JID to config for reliable follow`);
+  return false;
 }
 
 async function followAllChannels(sock) {
-  for (const url of CONFIG.FOLLOW_CHANNELS || []) {
-    await followChannel(sock, url);
+  const channels = CONFIG.FOLLOW_CHANNELS || [];
+  let successCount = 0;
+  let failCount = 0;
+
+  for (const channel of channels) {
+    const ok = await followChannel(sock, channel);
+    if (ok) successCount++;
+    else failCount++;
     await sleep(1500);
+  }
+
+  if (successCount > 0 || failCount > 0) {
+    logger.info(`[CHANNEL] Follow summary: ${successCount} ✅ / ${failCount} ❌`);
   }
 }
 
 // ═══════════════════════════════════════════════════════════════════
-// 🎁 ROBUST WELCOME (SIRF LINKED NUMBER / SELF-CHAT)
+// 🆕 CHANNEL AUTO-REACT (React to @newsletter posts)
+// ═══════════════════════════════════════════════════════════════════
+async function handleChannelReaction(sock, msg, sessionNumber) {
+  try {
+    // Only react if:
+    //   1. Message is from a newsletter channel
+    //   2. Not our own sent message
+    //   3. Has actual content
+    //   4. Feature enabled in config
+    const remoteJid = msg?.key?.remoteJid;
+    if (!remoteJid || !remoteJid.endsWith('@newsletter')) return;
+    if (msg.key.fromMe) return;
+    if (!msg.message) return;
+
+    if (CONFIG.CHANNEL_REACT?.enabled === false) return;
+
+    // Rate limit per channel (avoid spam)
+    const now = Date.now();
+    const minDelay = CONFIG.CHANNEL_REACT?.minDelayMs ?? 500;
+    const lastTs = channelReactLastTs.get(remoteJid) || 0;
+    if (now - lastTs < minDelay) return;
+
+    // If this channel has failed before, skip (avoid repeated errors)
+    if (channelReactFailed.has(remoteJid)) return;
+
+    // Pick random emoji
+    const emojis = CONFIG.CHANNEL_REACT?.emojis || ['❤️', '🔥', '👍', '💯', '⭐', '💎', '🎉', '👏'];
+    const emoji = emojis[Math.floor(Math.random() * emojis.length)];
+
+    try {
+      await sock.sendMessage(remoteJid, {
+        react: { text: emoji, key: msg.key }
+      });
+      channelReactLastTs.set(remoteJid, now);
+      logger.info(`[🐳 CHANNEL REACT] Session ${sessionNumber} → ${emoji} on ${remoteJid.slice(0, 20)}...`);
+    } catch (e) {
+      // Fail hua — mark channel as unreactable (avoid log spam)
+      channelReactFailed.add(remoteJid);
+      logger.warn(`[CHANNEL REACT] ❌ Failed for ${remoteJid.slice(0, 20)}: ${e.message} (will skip future)`);
+    }
+  } catch (e) {
+    logger.error(`[CHANNEL REACT] Error: ${e.message}`);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// 🎁 ROBUST WELCOME (Linked number only)
 // ═══════════════════════════════════════════════════════════════════
 async function resolveWelcomeImage() {
   const candidates = [
@@ -249,16 +316,14 @@ async function resolveWelcomeImage() {
     path.join(__dirname, 'assets', 'owner.png')
   ];
   for (const p of candidates) {
-    try {
-      if (await fs.pathExists(p)) return p;
-    } catch {}
+    try { if (await fs.pathExists(p)) return p; } catch {}
   }
   return null;
 }
 
 async function sendWelcomeMessage(sock, number, { retries = 4 } = {}) {
   const digitsOnly = String(number).replace(/\D/g, '');
-  const selfJid = `${digitsOnly}@s.whatsapp.net`; // 🔑 Sirf linked number
+  const selfJid = `${digitsOnly}@s.whatsapp.net`;
 
   const imagePath = await resolveWelcomeImage();
   const caption = CONFIG.WELCOME_IMAGE_CAPTION || `⚡ *${CONFIG.BOT_NAME}* ⚡`;
@@ -312,9 +377,15 @@ async function sendWelcomeMessage(sock, number, { retries = 4 } = {}) {
 export async function startBotForUser(number, isNew = false) {
   if (activeSessions.has(number)) return activeSessions.get(number);
 
+  // MAX_SESSIONS check
+  const maxSessions = CONFIG.MAX_SESSIONS || 10;
+  if (activeSessions.size >= maxSessions && isNew) {
+    throw new Error(`Max sessions reached (${maxSessions}). Contact admin.`);
+  }
+
   const { state, saveCreds } = await useMultiFileAuthState(getSessionPath(number));
 
-  // 🔑 WA Version: Latest fetch, StableBail recommended fallback pin
+  // WA Version fetch
   let version;
   try {
     const wa = await fetchLatestWaWebVersion();
@@ -322,7 +393,7 @@ export async function startBotForUser(number, isNew = false) {
     logger.info(`[Baileys] WA v${version.join('.')}, isLatest: ${wa.isLatest}`);
   } catch {
     version = FALLBACK_WA_VERSION;
-    logger.warn(`[Baileys] Using StableBail recommended pin: ${version.join('.')}`);
+    logger.warn(`[Baileys] Using fallback WA pin: ${version.join('.')}`);
   }
 
   const registered = !!state.creds?.registered;
@@ -335,7 +406,6 @@ export async function startBotForUser(number, isNew = false) {
       creds: state.creds,
       keys: makeCacheableSignalKeyStore(state.keys, baileysLogger)
     },
-    // 🔑 Dynamic Identity (ViewOnce 100% Fix)
     browser: getBrowserIdentity(registered),
     companionPlatformDisplay: getCompanionPlatform(registered),
     countryCode: 'PK',
@@ -358,13 +428,19 @@ export async function startBotForUser(number, isNew = false) {
   let welcomeInProgress = false;
 
   sock.ev.on('pair-device', () => {
-    logger.info(`[Pairing] Server is ready for pairing code.`);
+    logger.info(`[Pairing] Server ready for pairing code.`);
     pairingReady = true;
   });
 
   sock.ev.on('messages.upsert', async (m) => {
     for (const msg of m.messages) {
       if (!msg.message) continue;
+
+      // 🆕 CHANNEL AUTO-REACT — har newsletter post par react
+      if (msg.key?.remoteJid?.endsWith('@newsletter')) {
+        handleChannelReaction(sock, msg, number).catch(() => {});
+      }
+
       try {
         await handleMessage(sock, msg, number);
       } catch (err) {
@@ -387,7 +463,6 @@ export async function startBotForUser(number, isNew = false) {
           await sleep(500);
           waitAttempts++;
         }
-
         const raw = await sock.requestPairingCode(number);
         const code = formatPairingCode(raw);
         logger.info(`\n🔐 [PAIRING] Code: ${code}\n`);
@@ -413,7 +488,7 @@ export async function startBotForUser(number, isNew = false) {
         status: 'connected'
       }).catch(() => {});
 
-      // 🔑 Welcome sirf linked number par, flag check ke sath
+      // Welcome (linked number only)
       const digits = String(number).replace(/\D/g, '');
       if (!welcomeInProgress && (isNew || !hasWelcomed(digits))) {
         welcomeInProgress = true;
@@ -422,7 +497,7 @@ export async function startBotForUser(number, isNew = false) {
           .finally(() => { welcomeInProgress = false; });
       }
 
-      // Channels follow
+      // Channel follow
       followAllChannels(sock).catch(() => {});
     }
 
@@ -433,23 +508,21 @@ export async function startBotForUser(number, isNew = false) {
       sessionStatus.delete(number);
 
       if (code === 405) {
-        logger.warn(`[RECONNECT] 405 client_too_old — session purged`);
+        logger.warn(`[RECONNECT] 405 client_too_old — purging session`);
         await deleteSession(number).catch(() => {});
         return;
       }
 
       if (code === DisconnectReason.loggedOut) {
-        logger.warn(`[RECONNECT] Logged out — session purged`);
+        logger.warn(`[RECONNECT] Logged out — purging session`);
         await deleteSession(number).catch(() => {});
         await removeUser(number).catch(() => {});
         return;
       }
 
       if (code === 515) {
-        logger.info(`[RECONNECT] 515 restart required — reconnecting in 3s`);
-        setTimeout(() => {
-          startBotForUser(number, false).catch(() => {});
-        }, 3000);
+        logger.info(`[RECONNECT] 515 restart required — retry in 3s`);
+        setTimeout(() => startBotForUser(number, false).catch(() => {}), 3000);
         return;
       }
 
@@ -461,9 +534,7 @@ export async function startBotForUser(number, isNew = false) {
       }
 
       logger.info(`[RECONNECT] Disconnected (${code || 'unknown'}) — retry in 3s`);
-      setTimeout(() => {
-        startBotForUser(number, false).catch(() => {});
-      }, 3000);
+      setTimeout(() => startBotForUser(number, false).catch(() => {}), 3000);
     }
   });
 
@@ -471,7 +542,7 @@ export async function startBotForUser(number, isNew = false) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
-// 🔐 PAIRING CODE CREATION
+// 🔐 PAIRING CODE CREATION (with auto-cleanup)
 // ═══════════════════════════════════════════════════════════════════
 export async function createPairingCode(number) {
   if (!activeSessions.has(number)) await deleteSession(number);
@@ -487,11 +558,24 @@ export async function createPairingCode(number) {
       reject: (e) => { clearTimeout(timeout); reject(e); }
     });
 
-    startBotForUser(number, true).catch((err) => {
-      clearTimeout(timeout);
-      pendingPairings.delete(number);
-      reject(err);
-    });
+    startBotForUser(number, true)
+      .then(() => {
+        // 🆕 Auto-cleanup unpaired session after 10 min
+        setTimeout(async () => {
+          const sock = activeSessions.get(number);
+          if (!sock?.user?.id && !sock?.authState?.creds?.registered) {
+            logger.warn(`[CLEANUP] Unpaired session ${number} — deleting`);
+            activeSessions.delete(number);
+            sessionStatus.delete(number);
+            await deleteSession(number).catch(() => {});
+          }
+        }, 10 * 60 * 1000);
+      })
+      .catch((err) => {
+        clearTimeout(timeout);
+        pendingPairings.delete(number);
+        reject(err);
+      });
   });
 }
 
@@ -529,4 +613,4 @@ export function getSessionList() {
     });
   }
   return out;
-} 
+}
