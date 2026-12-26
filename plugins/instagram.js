@@ -1,26 +1,46 @@
 /**
- * 📸 INSTAGRAM.JS — ARSLAN MDX · Instagram Downloader (Dave Tech API)
+ * 📸 INSTAGRAM.JS — ARSLAN MDX · Instagram Downloader (OmegaTech API)
  */
 
 import axios from 'axios';
 import logger from '../utils/logger.js';
 
-const API = 'https://obitotechapis.devs.surf/downloader/instagram';
-const CAPTION = '> *POWERED by ARSLAN MD* 🖤';
+const API = 'https://api.omegatech.app/api/download/all';
 const MAX_BYTES = 80 * 1024 * 1024;
+const FOOTER = '> © *POWERED by ARSLAN MD*';
 
-// Media URLs collect karo (single ya carousel)
-function collectMedia(r) {
-  const list = [];
-  if (Array.isArray(r.media_url)) {
-    for (const u of r.media_url) if (typeof u === 'string') list.push(u);
-  } else if (typeof r.media_url === 'string') {
-    list.push(r.media_url);
+function extractMedias(data) {
+  if (!data) return [];
+  const out = [];
+
+  if (Array.isArray(data.video)) {
+    for (const v of data.video) {
+      const u = v.url || v.downloadUrl;
+      if (u) out.push({ url: u, type: 'video' });
+    }
   }
-  if (!list.length && Array.isArray(r.qualities)) {
-    for (const q of r.qualities) if (q?.url) list.push(q.url);
+
+  if (Array.isArray(data.image)) {
+    for (const i of data.image) {
+      const u = i.url || i.downloadUrl;
+      if (u) out.push({ url: u, type: 'image' });
+    }
   }
-  return [...new Set(list)];
+
+  if (!out.length && Array.isArray(data.medias)) {
+    for (const m of data.medias) {
+      const u = m.url || m.downloadUrl;
+      if (!u) continue;
+      const isVid = String(m.extension || m.type || '').includes('mp4') || m.type === 'video';
+      out.push({ url: u, type: isVid ? 'video' : 'image' });
+    }
+  }
+
+  if (!out.length && (data.videoUrl || data.url)) {
+    out.push({ url: data.videoUrl || data.url, type: 'video' });
+  }
+
+  return out;
 }
 
 export const instagram = {
@@ -28,9 +48,8 @@ export const instagram = {
   aliases: ['ig', 'insta', 'reel'],
   async run(ctx) {
     const url = ctx.args[0];
-
     if (!url || !/instagram\.com/i.test(url)) {
-      return ctx.reply(`> 📸 *Instagram*\n> ╰─➤ \`.instagram <reel_or_post_link>\``);
+      return ctx.reply(`> 📸 *Instagram*\n> ╰─➤ \`.instagram <link>\``);
     }
 
     try { await ctx.react('⏳'); } catch {}
@@ -42,56 +61,55 @@ export const instagram = {
         headers: { 'User-Agent': 'Mozilla/5.0' }
       });
 
-      const data = res.data;
-      if (!data?.status || !data?.result) {
-        throw new Error('API returned no result');
-      }
+      const data = res.data?.data;
+      const medias = extractMedias(data);
+      if (!medias.length) throw new Error('No media found');
 
-      const r = data.result;
-      const mediaList = collectMedia(r);
-      if (!mediaList.length) throw new Error('No media URL found');
+      const title = data?.title || 'Instagram Post';
+      const author = data?.author || 'Instagram User';
 
-      // Max 5 items (carousel support)
-      const toSend = mediaList.slice(0, 5);
+      const caption =
+`> 📸 *${title}*
+> 👤 *${author}*
+> 
+${FOOTER}`;
 
-      for (const mediaUrl of toSend) {
-        const isVideo = /\.mp4/i.test(mediaUrl) || r.type === 'video';
+      // Send up to 5 media items
+      const toSend = medias.slice(0, 5);
 
-        let sent = false;
+      for (const item of toSend) {
+        let buf = null;
         try {
-          const mediaRes = await axios.get(mediaUrl, {
+          const r = await axios.get(item.url, {
             responseType: 'arraybuffer',
             timeout: 60000,
             maxContentLength: MAX_BYTES,
             headers: { 'User-Agent': 'Mozilla/5.0' }
           });
-          const buffer = Buffer.from(mediaRes.data);
-          if (buffer.length) {
-            if (isVideo) {
-              await ctx.send({ video: buffer, mimetype: 'video/mp4', caption: CAPTION });
-            } else {
-              await ctx.send({ image: buffer, caption: CAPTION });
-            }
-            sent = true;
-          }
-        } catch (bufErr) {
-          logger.warn(`[IG] Buffer failed: ${bufErr.message}`);
-        }
+          buf = Buffer.from(r.data);
+        } catch (e) { logger.warn(`[IG] Buffer fail: ${e.message}`); }
 
-        if (!sent) {
-          if (isVideo) {
-            await ctx.send({ video: { url: mediaUrl }, mimetype: 'video/mp4', caption: CAPTION });
-          } else {
-            await ctx.send({ image: { url: mediaUrl }, caption: CAPTION });
-          }
+        if (item.type === 'video') {
+          await ctx.send(
+            buf
+              ? { video: buf, mimetype: 'video/mp4', caption }
+              : { video: { url: item.url }, mimetype: 'video/mp4', caption }
+          );
+        } else {
+          await ctx.send(
+            buf
+              ? { image: buf, caption }
+              : { image: { url: item.url }, caption }
+          );
         }
 
         if (toSend.length > 1) await new Promise(r => setTimeout(r, 1200));
       }
 
       try { await ctx.react('✅'); } catch {}
+
     } catch (err) {
-      logger.error(`[INSTAGRAM] ${err.message}`);
+      logger.error(`[IG] ${err.message}`);
       try { await ctx.react('❌'); } catch {}
       await ctx.reply(`> 📸 *Instagram*\n> ❌ ${err.message}`);
     }
