@@ -1,15 +1,5 @@
 /**
- * 🎵 DOWNLOADER.JS — ARSLAN MDX · YouTube MP3 (Cascade + Buffer)
- * ═══════════════════════════════════════════════════════════════════
- * Multi-endpoint cascade:
- *   1) Dave Tech  /downloader/ytaudio
- *   2) Dave Tech  /downloader/ytmp3
- *   3) Dave Tech  /downloader/yta
- *   4) Dave Tech  /downloader/ytmusic
- *   5) Dave Tech  /downloader/ytplay (query-based)
- *   6) apispec    /ytdl/download
- *   7) Cobalt     /api/json (audio)
- *   8) XCASPER    /api/download/{videoId}?format=mp3
+ * 🎵 DOWNLOADER.JS — ARSLAN MDX · YouTube MP3 (OmegaTech + Zahid Fallback)
  * ═══════════════════════════════════════════════════════════════════
  */
 
@@ -17,88 +7,112 @@ import axios from 'axios';
 import yts from 'yt-search';
 import logger from '../utils/logger.js';
 
-const DAVE_BASE = 'https://obitotechapis.devs.surf/downloader';
-const APISPEC_BASE = 'https://apispec.litype.workers.dev';
-const XCASPER_BASE = 'https://ytv.xcasper.space/api';
-const CAPTION = 'POWERED by ARSLAN MD 🖤';
+const OMEGA_API = 'https://api.omegatech.app/api/download/YouTube';
+const ZAHID_API = 'https://zahidapi.onrender.com/api/ytdownloader';
 const MAX_BYTES = 60 * 1024 * 1024;
 
-// ─── Extract audio URL from any response shape ───
-function extractAudioUrl(data) {
+// ─── Format views ───
+function formatViews(n) {
+  n = Number(n) || 0;
+  if (n >= 1e9) return (n / 1e9).toFixed(1).replace(/\.0$/, '') + 'B';
+  if (n >= 1e6) return (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M';
+  if (n >= 1e3) return (n / 1e3).toFixed(1).replace(/\.0$/, '') + 'K';
+  return String(n);
+}
+
+// ─── Uploaded ago ───
+function formatUploaded(ago) {
+  if (!ago) return 'N/A';
+  return String(ago)
+    .replace(/(\d+)\s*(?:second|sec)s?\s*ago/i, '$1s ago')
+    .replace(/(\d+)\s*(?:minute|min)s?\s*ago/i, '$1m ago')
+    .replace(/(\d+)\s*(?:hour|hr)s?\s*ago/i, '$1h ago')
+    .replace(/(\d+)\s*days?\s*ago/i, '$1d ago')
+    .replace(/(\d+)\s*weeks?\s*ago/i, '$1w ago')
+    .replace(/(\d+)\s*months?\s*ago/i, '$1mo ago')
+    .replace(/(\d+)\s*years?\s*ago/i, '$1y ago');
+}
+
+// ─── Fancy caption (Thumbnail ke sath jayega) ───
+// Top: ARSLAN MD | Middle: details | Bottom: powered by SABA MD
+function buildCaption(title, author, duration, views, uploaded) {
+  return (
+    `*╭─❍══ ⃟ ⃟ ⃟   𝘼𝙍𝙎𝙇𝘼𝙉 𝙈𝘿   ⃟ ⃟ ⃟══⊷❍*\n` +
+    `\n` +
+    `♡ ꯭꯭༑ࠫࠫ‌‌꯭‌༑‌‌🍃🎵 *${title}* ༑ࠫࠫ‌‌꯭‌༑🍃\n` +
+    `*ꗝؖؖؖؖ➥👤 Channel: ᥫ᭡* ${author}\n` +
+    `*ꗝؖؖؖؖ➥⏱️ Duration: ᥫ᭡* ${duration}\n` +
+    `*ꗝؖؖؖؖ➥👁️ Views: ᥫ᭡* ${views}\n` +
+    `*ꗝؖؖؖؖ➥📅 Uploaded: ᥫ᭡* ${uploaded}\n` +
+    `\n` +
+    `> ᴘᴏᴡᴇʀᴇᴅ ʙʏ 𝐒𝐀𝐁𝐀 𝐌𝐃࿐🌹`
+  );
+}
+
+// ─── Extract audio from OmegaTech ───
+function extractOmegaAudio(data) {
+  if (!data?.audio) return null;
+  const a = data.audio;
+  if (Array.isArray(a)) return a[0]?.url || a[0]?.downloadUrl || null;
+  return (
+    a.mp3?.downloadUrl || a.mp3?.url ||
+    a.m4a?.downloadUrl || a.m4a?.url ||
+    a.url || null
+  );
+}
+
+// ─── Extract audio from Zahid ───
+function extractZahidAudio(data) {
   if (!data) return null;
-  const candidates = [
-    data?.result?.download_url,
-    data?.result?.downloadUrl,
-    data?.result?.url,
-    data?.result?.audio,
-    data?.result?.mp3,
-    data?.result?.link,
-    data?.download_url,
-    data?.downloadUrl,
-    data?.url,
-    data?.audio,
-    data?.mp3,
-    data?.link
-  ];
-  for (const c of candidates) {
-    if (typeof c === 'string' && c.startsWith('http')) return c;
-  }
-  return null;
+  return (
+    data.download_url ||
+    data.stream_url ||
+    data.file ||
+    data.url ||
+    data.downloadUrl ||
+    null
+  );
 }
 
 // ═══════════════════════════════════════════════════════════════════
-// 🌐 MULTI-ENDPOINT AUDIO CASCADE
+// 🌐 AUDIO URL CASCADE
 // ═══════════════════════════════════════════════════════════════════
 async function fetchAudioUrl(video, query) {
-  const endpoints = [
-    // Dave Tech (likely paths)
-    { name: 'dave-ytaudio', method: 'GET', url: `${DAVE_BASE}/ytaudio`, params: { url: video.url } },
-    { name: 'dave-ytmp3',   method: 'GET', url: `${DAVE_BASE}/ytmp3`,   params: { url: video.url } },
-    { name: 'dave-yta',     method: 'GET', url: `${DAVE_BASE}/yta`,     params: { url: video.url } },
-    { name: 'dave-ytmusic', method: 'GET', url: `${DAVE_BASE}/ytmusic`, params: { url: video.url } },
-    { name: 'dave-ytplay',  method: 'GET', url: `${DAVE_BASE}/ytplay`,  params: { q: query } },
-    { name: 'dave-ytmp3v2', method: 'GET', url: `${DAVE_BASE}/ytmp3v2`, params: { url: video.url } },
-
-    // apispec (user mentioned as working earlier)
-    { name: 'apispec', method: 'GET', url: `${APISPEC_BASE}/ytdl/download`, params: { url: video.url } },
-
-    // XCASPER (was working earlier)
-    { name: 'xcasper', method: 'GET', url: `${XCASPER_BASE}/download/${video.videoId}`, params: { format: 'mp3', bitrate: 320 } },
-  ];
-
-  for (const ep of endpoints) {
-    try {
-      logger.info(`[PLAY] Trying ${ep.name}...`);
-      const res = await axios.get(ep.url, {
-        params: ep.params,
-        timeout: 25000,
-        headers: { 'User-Agent': 'Mozilla/5.0' }
-      });
-      const url = extractAudioUrl(res.data);
-      if (url) {
-        logger.info(`[PLAY] ✅ ${ep.name} → ${url.slice(0, 60)}...`);
-        return { url, endpoint: ep.name };
-      }
-    } catch (e) {
-      logger.warn(`[PLAY] ${ep.name} failed: ${e.message}`);
-    }
-  }
-
-  // Cobalt fallback
+  // 1️⃣ OmegaTech
   try {
-    logger.info(`[PLAY] Trying cobalt...`);
-    const res = await axios.post(
-      'https://api.cobalt.tools/api/json',
-      { url: video.url, isAudioOnly: true, aFormat: 'mp3' },
-      { timeout: 25000, headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' } }
-    );
-    if (res.data?.url) {
-      logger.info(`[PLAY] ✅ cobalt → ${res.data.url.slice(0, 60)}...`);
-      return { url: res.data.url, endpoint: 'cobalt' };
-    }
-  } catch (e) {
-    logger.warn(`[PLAY] cobalt failed: ${e.message}`);
-  }
+    logger.info(`[PLAY] Trying OmegaTech...`);
+    const res = await axios.get(OMEGA_API, {
+      params: { url: video.url },
+      timeout: 25000,
+      headers: { 'User-Agent': 'Mozilla/5.0' }
+    });
+    const u = extractOmegaAudio(res.data?.data);
+    if (u) { logger.info(`[PLAY] ✅ OmegaTech`); return { url: u, source: 'OmegaTech' }; }
+  } catch (e) { logger.warn(`[PLAY] OmegaTech fail: ${e.message}`); }
+
+  // 2️⃣ Zahid (query)
+  try {
+    logger.info(`[PLAY] Trying Zahid (q)...`);
+    const res = await axios.get(ZAHID_API, {
+      params: { q: query, type: 'mp3', json: 1 },
+      timeout: 45000,
+      headers: { 'User-Agent': 'Mozilla/5.0' }
+    });
+    const u = extractZahidAudio(res.data);
+    if (u) { logger.info(`[PLAY] ✅ Zahid (q)`); return { url: u, source: 'Zahid' }; }
+  } catch (e) { logger.warn(`[PLAY] Zahid (q) fail: ${e.message}`); }
+
+  // 3️⃣ Zahid (url)
+  try {
+    logger.info(`[PLAY] Trying Zahid (url)...`);
+    const res = await axios.get(ZAHID_API, {
+      params: { url: video.url, type: 'mp3', json: 1 },
+      timeout: 45000,
+      headers: { 'User-Agent': 'Mozilla/5.0' }
+    });
+    const u = extractZahidAudio(res.data);
+    if (u) { logger.info(`[PLAY] ✅ Zahid (url)`); return { url: u, source: 'Zahid' }; }
+  } catch (e) { logger.warn(`[PLAY] Zahid (url) fail: ${e.message}`); }
 
   return null;
 }
@@ -111,79 +125,82 @@ export const play = {
   aliases: ['song', 'music', 'ytmp3'],
   async run(ctx) {
     const query = ctx.args.join(' ').trim();
-
-    if (!query) {
-      return ctx.reply(`> 🎵 *Play*\n> ╰─➤ \`.play <song name>\``);
-    }
+    if (!query) return ctx.reply(`> 🎵 *Usage:* \`.play <song name>\``);
 
     try { await ctx.react('⏳'); } catch {}
 
     try {
-      // 1. Search YouTube
-      const searchRes = await yts(query);
-      if (!searchRes.videos?.length) throw new Error('No results found');
-      const video = searchRes.videos[0];
+      // 1. Find video
+      let video;
+      const ytMatch = query.match(/(?:v=|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
+      if (ytMatch) {
+        video = await yts({ videoId: ytMatch[1] });
+      } else {
+        const search = await yts(query);
+        if (!search.videos?.length) throw new Error('No results found');
+        video = search.videos[0];
+      }
+      if (!video?.url) throw new Error('Video not found');
 
-      // 2. Get audio URL via cascade
+      // 2. Get audio URL
       const audio = await fetchAudioUrl(video, query);
       if (!audio) throw new Error('All audio APIs failed');
 
-      // 3. Send thumbnail with caption (as user wanted)
-      const thumbCaption =
-`*╭─❍══ ⃟ ⃟ ⃟   𝙰𝚁𝚂𝙻𝙰𝙽 𝙼𝙳𝚇   ⃟ ⃟ ⃟══⊷❍*
-┇◆╭┉┉┉┉┉┉┉┉┉┉━┈⊷
-┇◆┋🎧 *AUDIO DOWNLOADER*
-┇◆┋
-┇◆┋🎵 *Title:* ${video.title.substring(0, 35)}
-┇◆┋⏱️ *Duration:* ${video.timestamp}
-┇◆┋👀 *Views:* ${video.views?.toLocaleString() || 'N/A'}
-┇◆┋📺 *Author:* ${video.author?.name || 'YouTube'}
-┇◆╰┉┉┉┉┉┉┉┉┉┉┉┉┉━┈⊷
-╰═══════════════════⍟
+      // 3. Clean title
+      const rawTitle = String(video.title || 'Audio').replace(/[*\r\n]+/g, ' ').trim();
+      const shortTitle = rawTitle.length > 55 ? rawTitle.slice(0, 52) + '...' : rawTitle;
 
-> 🖤 *POWERED BY ARSLAN MD*`;
+      // 4. Fancy caption (with ARSLAN MD header + SABA MD footer)
+      const caption = buildCaption(
+        shortTitle,
+        video.author?.name || 'YouTube',
+        video.timestamp || 'N/A',
+        formatViews(video.views),
+        formatUploaded(video.ago)
+      );
 
+      // 5. 🖼️ THUMBNAIL + CAPTION
+      // Thumbnail pehle, caption ke sath
       if (video.thumbnail) {
-        await ctx.send({
-          image: { url: video.thumbnail },
-          caption: thumbCaption
-        });
+        try {
+          const thumbRes = await axios.get(video.thumbnail, {
+            responseType: 'arraybuffer',
+            timeout: 15000,
+            headers: { 'User-Agent': 'Mozilla/5.0' }
+          });
+          const thumbBuf = Buffer.from(thumbRes.data);
+          await ctx.send({
+            image: thumbBuf,
+            caption: caption
+          });
+        } catch (e) {
+          logger.warn(`[PLAY] Thumbnail fail: ${e.message}`);
+          await ctx.reply(caption);
+        }
+      } else {
+        await ctx.reply(caption);
       }
 
-      // 4. Download audio via buffer (audio intact)
-      const safeName = String(video.title || 'audio').replace(/[^\w\s-]/g, '').trim().slice(0, 60) || 'audio';
-      let audioBuffer = null;
-
+      // 6. Buffer download audio
+      const safeName = rawTitle.replace(/[^\w\s-]/g, '').trim().slice(0, 60) || 'audio';
+      let buf = null;
       try {
-        const audioRes = await axios.get(audio.url, {
+        const ar = await axios.get(audio.url, {
           responseType: 'arraybuffer',
-          timeout: 60000,
+          timeout: 90000,
           maxContentLength: MAX_BYTES,
           headers: { 'User-Agent': 'Mozilla/5.0' }
         });
-        audioBuffer = Buffer.from(audioRes.data);
-        if (!audioBuffer.length) throw new Error('Empty audio buffer');
-      } catch (bufErr) {
-        logger.warn(`[PLAY] Buffer failed (${audio.endpoint}): ${bufErr.message}`);
-      }
+        buf = Buffer.from(ar.data);
+      } catch (e) { logger.warn(`[PLAY] Buffer fail: ${e.message}`); }
 
-      // 5. Send audio
-      if (audioBuffer) {
-        await ctx.send({
-          audio: audioBuffer,
-          mimetype: 'audio/mpeg',
-          fileName: `${safeName}.mp3`
-        });
-      } else {
-        // Fallback URL streaming
-        await ctx.send({
-          audio: { url: audio.url },
-          mimetype: 'audio/mpeg',
-          fileName: `${safeName}.mp3`
-        });
-      }
+      // 7. Send audio
+      await ctx.send(
+        buf
+          ? { audio: buf, mimetype: 'audio/mpeg', fileName: `${safeName}.mp3` }
+          : { audio: { url: audio.url }, mimetype: 'audio/mpeg', fileName: `${safeName}.mp3` }
+      );
 
-      await ctx.reply(`> ${CAPTION}`);
       try { await ctx.react('✅'); } catch {}
 
     } catch (err) {
