@@ -1,22 +1,36 @@
 /**
- * 📘 FACEBOOK.JS — ARSLAN MDX · Facebook Downloader (Dave Tech API)
+ * 📘 FACEBOOK.JS — ARSLAN MDX · Facebook Downloader (OmegaTech API)
  */
 
 import axios from 'axios';
 import logger from '../utils/logger.js';
 
-const API = 'https://obitotechapis.devs.surf/downloader/facebookv2';
-const CAPTION = '> *POWERED by ARSLAN MD* 🖤';
+const API = 'https://api.omegatech.app/api/download/all';
 const MAX_BYTES = 80 * 1024 * 1024;
+const FOOTER = '> © *POWERED by ARSLAN MD*';
+
+function extractVideo(data) {
+  if (!data) return null;
+  if (Array.isArray(data.video) && data.video.length) {
+    return data.video[0].url || data.video[0].downloadUrl;
+  }
+  if (Array.isArray(data.medias) && data.medias.length) {
+    const v = data.medias.find(m =>
+      String(m.extension || m.type || '').includes('mp4') || m.type === 'video'
+    );
+    const pick = v || data.medias[0];
+    return pick?.url || pick?.downloadUrl;
+  }
+  return data.videoUrl || data.url || null;
+}
 
 export const facebook = {
   name: 'facebook',
   aliases: ['fb', 'fbdl'],
   async run(ctx) {
     const url = ctx.args[0];
-
     if (!url || !/facebook\.com|fb\.watch/i.test(url)) {
-      return ctx.reply(`> 📘 *Facebook*\n> ╰─➤ \`.facebook <video_link>\``);
+      return ctx.reply(`> 📘 *Facebook*\n> ╰─➤ \`.facebook <link>\``);
     }
 
     try { await ctx.react('⏳'); } catch {}
@@ -28,40 +42,40 @@ export const facebook = {
         headers: { 'User-Agent': 'Mozilla/5.0' }
       });
 
-      const data = res.data;
-      if (!data?.status || !data?.result) {
-        throw new Error('API returned no result');
-      }
+      const data = res.data?.data;
+      const vUrl = extractVideo(data);
+      if (!vUrl) throw new Error('No video URL found');
 
-      const r = data.result;
-      const videoUrl = r.hd || r.sd || (Array.isArray(r.links) ? r.links[0]?.url : null);
-      if (!videoUrl) throw new Error('No video URL found');
+      const title = data?.title || 'Facebook Video';
+      const author = data?.author || 'Facebook User';
 
-      // Buffer download (audio intact)
-      let sent = false;
+      let buf = null;
       try {
-        const vidRes = await axios.get(videoUrl, {
+        const vr = await axios.get(vUrl, {
           responseType: 'arraybuffer',
           timeout: 60000,
           maxContentLength: MAX_BYTES,
           headers: { 'User-Agent': 'Mozilla/5.0' }
         });
-        const buffer = Buffer.from(vidRes.data);
-        if (buffer.length) {
-          await ctx.send({ video: buffer, mimetype: 'video/mp4', caption: CAPTION });
-          sent = true;
-        }
-      } catch (bufErr) {
-        logger.warn(`[FB] Buffer failed: ${bufErr.message}`);
-      }
+        buf = Buffer.from(vr.data);
+      } catch (e) { logger.warn(`[FB] Buffer fail: ${e.message}`); }
 
-      if (!sent) {
-        await ctx.send({ video: { url: videoUrl }, mimetype: 'video/mp4', caption: CAPTION });
-      }
+      const caption =
+`> 📘 *${title}*
+> 👤 *${author}*
+> 
+${FOOTER}`;
+
+      await ctx.send(
+        buf
+          ? { video: buf, mimetype: 'video/mp4', caption }
+          : { video: { url: vUrl }, mimetype: 'video/mp4', caption }
+      );
 
       try { await ctx.react('✅'); } catch {}
+
     } catch (err) {
-      logger.error(`[FACEBOOK] ${err.message}`);
+      logger.error(`[FB] ${err.message}`);
       try { await ctx.react('❌'); } catch {}
       await ctx.reply(`> 📘 *Facebook*\n> ❌ ${err.message}`);
     }
