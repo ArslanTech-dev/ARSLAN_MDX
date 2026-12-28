@@ -420,8 +420,8 @@ async function handleGroupParticipants(sock, update) {
 
     // 🔑 BY DEFAULT ON — sirf explicit `false` par band
     const settings = await getGroupSettings(id).catch(() => ({}));
-    const welcomeEnabled = settings?.welcome !== 
-=true;
+    const welcomeEnabled = settings?.welcome !== true;
+
     const goodbyeEnabled = settings?.goodbye !== true;
 
     if (action === 'add' && !welcomeEnabled) return;
