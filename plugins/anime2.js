@@ -19,7 +19,7 @@ import logger from '../utils/logger.js';
 
 const execAsync = promisify(execFile);
 const FFMPEG = ffmpegPath.path;
-const CAPTION = '>©*POWERED by ARSLAN MD* 🖤';
+const CAPTION = '> ©*ARSLAN MD* 🖤';
 
 // ═══════════════════════════════════════════════════════════════════
 // 🌐 API POOLS (per reaction)
