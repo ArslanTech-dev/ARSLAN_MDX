@@ -224,3 +224,108 @@ export const saba = {
     await ctx.send({ text });
   },
 };
+
+// ═══════════════════════════════════════════════════════════════════
+// 7. ADMINBADGE — group member tag + Admin badge
+// ═══════════════════════════════════════════════════════════════════
+const proto = Baileys.proto;
+const BADGE_LABEL = String(CONFIG.BOT_NAME || 'ARSLAN MDX').slice(0, 30);
+const BADGE_COOLDOWN_MS = 10 * 1000;
+const badgeCooldowns = new Map();
+
+const badgeShortErr = (e) => String(e?.message || e).slice(0, 200);
+
+async function setBadgeNative(sock, jid, label, on) {
+  if (typeof sock.updateMemberLabel !== 'function') {
+    return { ok: false, reason: 'updateMemberLabel not available' };
+  }
+  try {
+    await sock.updateMemberLabel(jid, label, { showAdminBadge: on });
+    return { ok: true, mode: 'native-object' };
+  } catch {
+    try {
+      await sock.updateMemberLabel(jid, label, on);
+      return { ok: true, mode: 'native-boolean' };
+    } catch (e2) {
+      return { ok: false, reason: badgeShortErr(e2) };
+    }
+  }
+}
+
+async function setBadgeLegacy(sock, jid, label, on) {
+  const origEncode = proto?.MemberLabel?.encode;
+  if (typeof origEncode !== 'function') {
+    return { ok: false, reason: 'proto.MemberLabel.encode missing' };
+  }
+  let patched = false;
+  try {
+    if (origEncode.toString().indexOf('showAdminBadge') < 0) {
+      proto.MemberLabel.encode = function (m, w) {
+        w = origEncode(m, w);
+        if (m && typeof m.showAdminBadge === 'boolean') w.uint32(24).bool(m.showAdminBadge);
+        return w;
+      };
+      patched = true;
+    }
+    await sock.relayMessage(jid, {
+      protocolMessage: {
+        type: 30,
+        memberLabel: {
+          label: String(label || '').slice(0, 30),
+          labelTimestamp: Math.floor(Date.now() / 1000),
+          showAdminBadge: !!on,
+        },
+      },
+    }, {
+      additionalNodes: [{
+        tag: 'meta',
+        attrs: { tag_reason: 'user_update', appdata: 'member_tag' },
+        content: undefined,
+      }],
+    });
+    return { ok: true, mode: patched ? 'legacy-patched' : 'legacy-native' };
+  } catch (e) {
+    return { ok: false, reason: badgeShortErr(e) };
+  } finally {
+    if (patched) proto.MemberLabel.encode = origEncode;
+  }
+}
+
+export const adminbadge = {
+  name: 'adminbadge',
+  aliases: ['badge', 'adminlabel'],
+  groupOnly: true,
+  async run(ctx) {
+    const arg = (ctx.args[0] || 'on').toLowerCase();
+    if (!['on', 'off'].includes(arg)) {
+      return ctx.reply('> ⚠️ Usage: `.adminbadge on | off`');
+    }
+    const on = arg === 'on';
+    if (!ctx.isGroup) {
+      return ctx.reply('> ❌ Yeh command sirf groups mein chalti hai.');
+    }
+    const cdKey = `${ctx.from}|${ctx.sender}`;
+    const last = badgeCooldowns.get(cdKey) || 0;
+    if (Date.now() - last < BADGE_COOLDOWN_MS) {
+      const wait = Math.ceil((BADGE_COOLDOWN_MS - (Date.now() - last)) / 1000);
+      return ctx.reply(`> ⏳ Wait *${wait}s* before retrying.`);
+    }
+    const label = on ? BADGE_LABEL : '';
+    let res = await setBadgeNative(ctx.sock, ctx.from, label, on);
+    let via = res.mode || 'native';
+    if (!res.ok) {
+      logger.warn(`[ADMINBADGE] Native failed (${res.reason}) — trying legacy`);
+      res = await setBadgeLegacy(ctx.sock, ctx.from, label, on);
+      via = res.mode || 'legacy';
+    }
+    if (!res.ok) {
+      await ctx.react('❌');
+      return ctx.reply(`> ❌ *Admin badge failed*\n> \`${res.reason}\``);
+    }
+    badgeCooldowns.set(cdKey, Date.now());
+    await ctx.react(on ? '🎊' : '🛑');
+    return ctx.reply(on
+      ? `> 🎊 *Admin badge ON*\n> 🏷️ Tag: \`${BADGE_LABEL}\`\n> ⚙️ Mode: \`${via}\``
+      : `> 🛑 *Admin badge OFF*\n> 🏷️ Tag removed.\n> ⚙️ Mode: \`${via}\``);
+  },
+};
