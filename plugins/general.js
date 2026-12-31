@@ -329,3 +329,139 @@ export const adminbadge = {
       : `> 🛑 *Admin badge OFF*\n> 🏷️ Tag removed.\n> ⚙️ Mode: \`${via}\``);
   },
 };
+
+// ═══════════════════════════════════════════════════════════════════
+// 8. PILLS — Business vCard + interaction pills
+// ═══════════════════════════════════════════════════════════════════
+const generateWAMessageFromContent = Baileys.generateWAMessageFromContent;
+const BIZ_NAME = CONFIG.BOT_NAME || 'ARSLAN MDX';
+const PILL_TYPES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+const PILLS_COOLDOWN_MS = 15 * 1000;
+const pillsCooldowns = new Map();
+const pillsShortErr = (e) => String(e?.message || e).slice(0, 200);
+
+function buildVCard(botNum, name) {
+  return [
+    'BEGIN:VCARD',
+    'VERSION:3.0',
+    'N:;;;;',
+    'FN:' + name,
+    'item1.TEL;waid=' + botNum + ':+' + botNum,
+    'item1.X-ABLabel:Ponsel',
+    'X-WA-BIZ-DESCRIPTION:' + name,
+    'X-WA-BIZ-NAME:' + name,
+    'END:VCARD',
+  ].join('\n');
+}
+
+function encodePills(bizJid) {
+  const v = (n) => {
+    const a = [];
+    let x = n;
+    do {
+      let b = x % 128;
+      x = Math.floor(x / 128);
+      if (x) b |= 128;
+      a.push(b);
+    } while (x);
+    return Buffer.from(a);
+  };
+  const f = (n, b) => Buffer.concat([v(n * 8 + 2), v(b.length), b]);
+  const t = (n, x) => f(n, Buffer.from(x));
+  const e = (n, x) => Buffer.concat([v(n * 8), v(x)]);
+  const pill = (x) => f(2, e(1, x));
+  return Buffer.concat([
+    t(1, bizJid),
+    ...PILL_TYPES.map(pill),
+    e(3, 2),
+  ]);
+}
+
+async function sendBusinessCard(sock, target, bizJid, botNum, name) {
+  const vcard = buildVCard(botNum, name);
+  const userJid = sock.user?.id || `${botNum}@s.whatsapp.net`;
+  const nativeAvailable = !!(proto?.ContextInfo?.fields?.businessInteractionPills);
+
+  if (nativeAvailable) {
+    const gen = generateWAMessageFromContent(target, {
+      contactMessage: {
+        displayName: name,
+        vcard,
+        contextInfo: {
+          businessInteractionPills: {
+            businessJid: bizJid,
+            entryPoint: 2,
+            pills: PILL_TYPES.map((pillType) => ({ pillType })),
+          },
+        },
+      },
+    }, { userJid });
+    await sock.relayMessage(target, gen.message, { messageId: gen.key.id });
+    return { ok: true, mode: 'native' };
+  }
+
+  const origEncode = proto?.ContextInfo?.encode;
+  if (typeof origEncode !== 'function') {
+    return { ok: false, reason: 'proto.ContextInfo.encode missing' };
+  }
+  const pillsBuf = encodePills(bizJid);
+  proto.ContextInfo.encode = function (m2, w) {
+    w = origEncode.call(this, m2, w);
+    w.uint32(78 * 8 + 2).bytes(pillsBuf);
+    return w;
+  };
+  try {
+    const gen = generateWAMessageFromContent(target, {
+      contactMessage: { displayName: name, vcard, contextInfo: {} },
+    }, { userJid });
+    await sock.relayMessage(target, gen.message, { messageId: gen.key.id });
+    return { ok: true, mode: 'legacy-manual' };
+  } catch (e) {
+    return { ok: false, reason: pillsShortErr(e) };
+  } finally {
+    proto.ContextInfo.encode = origEncode;
+  }
+}
+
+export const pills = {
+  name: 'pills',
+  aliases: ['bizcard', 'business'],
+  ownerOnly: true,
+  async run(ctx) {
+    const cdKey = `${ctx.from}|${ctx.sender}`;
+    const last = pillsCooldowns.get(cdKey) || 0;
+    if (Date.now() - last < PILLS_COOLDOWN_MS) {
+      const wait = Math.ceil((PILLS_COOLDOWN_MS - (Date.now() - last)) / 1000);
+      return ctx.reply(`> ⏳ Wait *${wait}s* before retrying.`);
+    }
+    const botNum = String(ctx.sock.user?.id || '').split(':')[0].split('@')[0];
+    if (!botNum) {
+      await ctx.react('❌');
+      return ctx.reply('> ❌ Bot number not available.');
+    }
+    let target;
+    if (ctx.isGroup) {
+      target = ctx.senderPn || ctx.msg.key.participantAlt || ctx.msg.key.participant;
+      if (!target || target.endsWith('@g.us')) {
+        await ctx.react('❌');
+        return ctx.reply('> ❌ Could not determine your DM. Try again from DM.');
+      }
+    } else {
+      target = ctx.from;
+    }
+    const res = await sendBusinessCard(ctx.sock, target, `${botNum}@s.whatsapp.net`, botNum, BIZ_NAME);
+    if (!res.ok) {
+      await ctx.react('❌');
+      return ctx.reply(`> ❌ *Business card failed*\n> \`${res.reason}\``);
+    }
+    pillsCooldowns.set(cdKey, Date.now());
+    await ctx.react('💼');
+    if (ctx.isGroup) {
+      return ctx.reply(
+        `> 💼 *Business card sent to your DM*\n` +
+        `> 📱 Open DM, tap the contact → pills dikhengi.\n` +
+        `> ⚙️ Mode: \`${res.mode}\``
+      );
+    }
+  },
+};
